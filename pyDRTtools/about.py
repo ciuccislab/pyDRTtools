@@ -13,7 +13,7 @@ _DEPENDENCIES = ("numpy", "scipy", "pandas", "matplotlib", "threadpoolctl")
 AUTHORS = ("Francesco Ciucci", "Adeleke Maradesa", "Baptiste Py", "Ting Hei Wan", "Mohammed B. Effat")
 HOMEPAGE = "https://github.com/ciuccislab/pyDRTtools"
 ISSUES = f"{HOMEPAGE}/issues"
-CITATION = f"{HOMEPAGE}/blob/main/CITATION.cff"
+CITATION = f"{HOMEPAGE}/blob/master/CITATION.cff"
 
 
 def about() -> dict:

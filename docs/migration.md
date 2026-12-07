@@ -112,7 +112,7 @@ the API defaults or the GUI start-up choices, the default grid warns on
 `2ZARC3.csv`, `2XZARCequal.csv` and `LIB_data_2.txt`, and the legacy grid on
 every tutorial two-ZARC spectrum (`2ZARC0.csv` to `2ZARC5.csv`, their
 `_truth` copies and `2XZARCequal.csv`) and, beside the fallback, on the three
-battery spectra (the full list is in the [changelog](https://github.com/ciuccislab/pyDRTtools/blob/main/CHANGELOG.md)).
+battery spectra (the full list is in the [changelog](https://github.com/ciuccislab/pyDRTtools/blob/master/CHANGELOG.md)).
 `LIB_data_2.txt` warns of an edge peak at its slow end (64.7 s, 0.199 decade
 from the slowest node, 102 s, within two basis FWHM, 0.202 decade) because
 the default grid falls back to a smaller λ, 1e-5 instead of the 1.6e-5 of

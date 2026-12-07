@@ -16,7 +16,7 @@ of DRTtools and offers:
   which DRT peaks move with λ;
 - a desktop GUI, a headless Python API and a batch command line.
 
-![DRT recovered from the bundled example spectrum, with its 99% credible band](https://raw.githubusercontent.com/ciuccislab/pyDRTtools/main/docs/figures/bayesian_band.png)
+![DRT recovered from the bundled example spectrum, with its 99% credible band](https://raw.githubusercontent.com/ciuccislab/pyDRTtools/master/docs/figures/bayesian_band.png)
 
 ## Install
 
@@ -31,7 +31,7 @@ python -m pip install .          # headless scripting only
 
 From PyPI, `python -m pip install "pyDRTtools[gui]"` installs the newest
 published version: that is 0.2 until a 2.x release is published there, and on a
-Python older than 3.12. See [Installation](https://github.com/ciuccislab/pyDRTtools/blob/main/docs/installation.md) for
+Python older than 3.12. See [Installation](https://github.com/ciuccislab/pyDRTtools/blob/master/docs/installation.md) for
 Conda and the Windows installer.
 
 ## Quick start
@@ -55,27 +55,27 @@ print(result.out_tau.shape, result.gamma.shape)
 
 ## Documentation
 
-The [documentation](https://ciuccislab.github.io/pyDRTtools/) covers the [quick start](https://github.com/ciuccislab/pyDRTtools/blob/main/docs/quickstart.md),
-the [user guide](https://github.com/ciuccislab/pyDRTtools/blob/main/docs/user-guide.md) for the GUI, scripting and the `pyDRTtools batch`
-command line, the [methods](https://github.com/ciuccislab/pyDRTtools/blob/main/docs/methods/tau-convention.md) (with the run times of
-[Bayesian credible bands](https://github.com/ciuccislab/pyDRTtools/blob/main/docs/methods/bayesian.md)), the
+The [documentation](https://ciuccislab.github.io/pyDRTtools/) covers the [quick start](https://github.com/ciuccislab/pyDRTtools/blob/master/docs/quickstart.md),
+the [user guide](https://github.com/ciuccislab/pyDRTtools/blob/master/docs/user-guide.md) for the GUI, scripting and the `pyDRTtools batch`
+command line, the [methods](https://github.com/ciuccislab/pyDRTtools/blob/master/docs/methods/tau-convention.md) (with the run times of
+[Bayesian credible bands](https://github.com/ciuccislab/pyDRTtools/blob/master/docs/methods/bayesian.md)), the
 [API reference](https://ciuccislab.github.io/pyDRTtools/api-reference/) and
-[migrating to 2.4](https://github.com/ciuccislab/pyDRTtools/blob/main/docs/migration.md): 2.4 removes `pyDRTtools.runs`
+[migrating to 2.4](https://github.com/ciuccislab/pyDRTtools/blob/master/docs/migration.md): 2.4 removes `pyDRTtools.runs`
 (`simple_run`, `Bayesian_run`, `BHT_run`, `peak_analysis`) and the result
 attributes of `EIS_object`, and the helper modules of 0.2 (`basics`, `HMC`, …)
 have moved. The
-[tutorial notebook](https://github.com/ciuccislab/pyDRTtools/blob/main/tutorial/tutorial-pyDRTtools.ipynb) recovers known
-synthetic DRTs step by step. Changes are listed in the [changelog](https://github.com/ciuccislab/pyDRTtools/blob/main/CHANGELOG.md);
-[contributing](https://github.com/ciuccislab/pyDRTtools/blob/main/docs/contributing.md) explains how to run the checks.
-The [user manual (PDF)](https://github.com/ciuccislab/pyDRTtools/blob/main/manual/pyDRTtools_User_Manual.pdf) walks through the GUI with screenshots.
+[tutorial notebook](https://github.com/ciuccislab/pyDRTtools/blob/master/tutorial/tutorial-pyDRTtools.ipynb) recovers known
+synthetic DRTs step by step. Changes are listed in the [changelog](https://github.com/ciuccislab/pyDRTtools/blob/master/CHANGELOG.md);
+[contributing](https://github.com/ciuccislab/pyDRTtools/blob/master/docs/contributing.md) explains how to run the checks.
+The [user manual (PDF)](https://github.com/ciuccislab/pyDRTtools/blob/master/manual/pyDRTtools_User_Manual.pdf) walks through the GUI with screenshots.
 
-Users of MATLAB DRTtools: [pyDRTtools and DRTtools](https://github.com/ciuccislab/pyDRTtools/blob/main/docs/user-guide.md#pydrttools-and-drttools) lists what the two tools share and where they differ by design.
+Users of MATLAB DRTtools: [pyDRTtools and DRTtools](https://github.com/ciuccislab/pyDRTtools/blob/master/docs/user-guide.md#pydrttools-and-drttools) lists what the two tools share and where they differ by design.
 
 To report a problem, include the output of `python -m pyDRTtools --about`.
 
 ## How to cite
 
-[CITATION.cff](https://github.com/ciuccislab/pyDRTtools/blob/main/CITATION.cff) describes the software (title, version and authors) and
+[CITATION.cff](https://github.com/ciuccislab/pyDRTtools/blob/master/CITATION.cff) describes the software (title, version and authors) and
 names the 2015 article on radial basis functions, the first entry below, as
 the preferred citation. Please cite that article, the version of pyDRTtools
 you used, and the papers behind the methods you use:
