@@ -1,0 +1,29 @@
+name: Feature request
+description: Suggest a change to pyDRTtools
+title: "[Feature]: "
+labels:
+  - enhancement
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What problem should this feature solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposed-behaviour
+    attributes:
+      label: Proposed behaviour
+    validations:
+      required: true
+  - type: dropdown
+    id: numerical-result
+    attributes:
+      label: Would this change any numerical result?
+      options:
+        - "No"
+        - "Yes"
+        - Not sure
+    validations:
+      required: true

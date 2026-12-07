@@ -1,0 +1,48 @@
+name: Bug report
+description: Report a reproducible problem in pyDRTtools
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Affected surface
+      options:
+        - Simple Run
+        - Bayesian Run
+        - BHT / KK consistency scoring
+        - peak analysis
+        - batch / CLI
+        - GUI
+        - installation
+        - documentation
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What was expected?
+    validations:
+      required: true
+  - type: textarea
+    id: reproducer
+    attributes:
+      label: Minimal reproducer
+      description: Provide the smallest code or data example that reproduces the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: >-
+        Paste the output of `python -m pyDRTtools --about`.
+    validations:
+      required: true

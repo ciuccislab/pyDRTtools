@@ -1,0 +1,366 @@
+[
+  {
+    "id": "C01",
+    "label": "Interior single RC",
+    "R_inf_ohm": 2.0,
+    "components": [
+      {
+        "R_ohm": 10.0,
+        "tau_s": 0.0001
+      }
+    ],
+    "f_min_Hz": 1.0,
+    "f_max_Hz": 100000.0,
+    "n_points": 101,
+    "noise_sd_per_component_ohm": 0.0,
+    "target_index": 0
+  },
+  {
+    "id": "C02",
+    "label": "Interior weak RC plus slow RC",
+    "R_inf_ohm": 2.0,
+    "components": [
+      {
+        "R_ohm": 0.1,
+        "tau_s": 0.0001
+      },
+      {
+        "R_ohm": 10.0,
+        "tau_s": 0.01
+      }
+    ],
+    "f_min_Hz": 1.0,
+    "f_max_Hz": 100000.0,
+    "n_points": 101,
+    "noise_sd_per_component_ohm": 0.0,
+    "target_index": 0
+  },
+  {
+    "id": "C03",
+    "label": "Near fast edge, still inside collocation centers",
+    "R_inf_ohm": 2.0,
+    "components": [
+      {
+        "R_ohm": 10.0,
+        "tau_s": 2e-05
+      }
+    ],
+    "f_min_Hz": 1.0,
+    "f_max_Hz": 100000.0,
+    "n_points": 101,
+    "noise_sd_per_component_ohm": 0.0,
+    "target_index": 0
+  },
+  {
+    "id": "C04",
+    "label": "Exactly at first collocation center",
+    "R_inf_ohm": 2.0,
+    "components": [
+      {
+        "R_ohm": 10.0,
+        "tau_s": 1e-05
+      }
+    ],
+    "f_min_Hz": 1.0,
+    "f_max_Hz": 100000.0,
+    "n_points": 101,
+    "noise_sd_per_component_ohm": 0.0,
+    "target_index": 0
+  },
+  {
+    "id": "C05",
+    "label": "Fast gap, q=0.50",
+    "R_inf_ohm": 2.0,
+    "components": [
+      {
+        "R_ohm": 10.0,
+        "tau_s": 5e-06
+      }
+    ],
+    "f_min_Hz": 1.0,
+    "f_max_Hz": 100000.0,
+    "n_points": 101,
+    "noise_sd_per_component_ohm": 0.0,
+    "target_index": 0
+  },
+  {
+    "id": "C06",
+    "label": "Fast gap, q=0.25",
+    "R_inf_ohm": 2.0,
+    "components": [
+      {
+        "R_ohm": 10.0,
+        "tau_s": 2.5e-06
+      }
+    ],
+    "f_min_Hz": 1.0,
+    "f_max_Hz": 100000.0,
+    "n_points": 101,
+    "noise_sd_per_component_ohm": 0.0,
+    "target_index": 0
+  },
+  {
+    "id": "C07",
+    "label": "Fast gap, q=0.16; apex just inside measured band",
+    "R_inf_ohm": 2.0,
+    "components": [
+      {
+        "R_ohm": 10.0,
+        "tau_s": 1.6e-06
+      }
+    ],
+    "f_min_Hz": 1.0,
+    "f_max_Hz": 100000.0,
+    "n_points": 101,
+    "noise_sd_per_component_ohm": 0.0,
+    "target_index": 0
+  },
+  {
+    "id": "C08",
+    "label": "Fast gap, equal RC resistances",
+    "R_inf_ohm": 2.0,
+    "components": [
+      {
+        "R_ohm": 10.0,
+        "tau_s": 2.5e-06
+      },
+      {
+        "R_ohm": 10.0,
+        "tau_s": 0.01
+      }
+    ],
+    "f_min_Hz": 1.0,
+    "f_max_Hz": 100000.0,
+    "n_points": 101,
+    "noise_sd_per_component_ohm": 0.0,
+    "target_index": 0
+  },
+  {
+    "id": "C09",
+    "label": "Fast gap, resistance ratio 1:10",
+    "R_inf_ohm": 2.0,
+    "components": [
+      {
+        "R_ohm": 1.0,
+        "tau_s": 2.5e-06
+      },
+      {
+        "R_ohm": 10.0,
+        "tau_s": 0.01
+      }
+    ],
+    "f_min_Hz": 1.0,
+    "f_max_Hz": 100000.0,
+    "n_points": 101,
+    "noise_sd_per_component_ohm": 0.0,
+    "target_index": 0
+  },
+  {
+    "id": "C10",
+    "label": "Fast gap, resistance ratio 1:100",
+    "R_inf_ohm": 2.0,
+    "components": [
+      {
+        "R_ohm": 0.1,
+        "tau_s": 2.5e-06
+      },
+      {
+        "R_ohm": 10.0,
+        "tau_s": 0.01
+      }
+    ],
+    "f_min_Hz": 1.0,
+    "f_max_Hz": 100000.0,
+    "n_points": 101,
+    "noise_sd_per_component_ohm": 0.0,
+    "target_index": 0
+  },
+  {
+    "id": "C11",
+    "label": "Fast gap, resistance ratio 1:1000",
+    "R_inf_ohm": 2.0,
+    "components": [
+      {
+        "R_ohm": 0.01,
+        "tau_s": 2.5e-06
+      },
+      {
+        "R_ohm": 10.0,
+        "tau_s": 0.01
+      }
+    ],
+    "f_min_Hz": 1.0,
+    "f_max_Hz": 100000.0,
+    "n_points": 101,
+    "noise_sd_per_component_ohm": 0.0,
+    "target_index": 0
+  },
+  {
+    "id": "C12",
+    "label": "Weak fast RC, noise SD 0.001 Ohm",
+    "R_inf_ohm": 2.0,
+    "components": [
+      {
+        "R_ohm": 0.1,
+        "tau_s": 2.5e-06
+      },
+      {
+        "R_ohm": 10.0,
+        "tau_s": 0.01
+      }
+    ],
+    "f_min_Hz": 1.0,
+    "f_max_Hz": 100000.0,
+    "n_points": 101,
+    "noise_sd_per_component_ohm": 0.001,
+    "target_index": 0
+  },
+  {
+    "id": "C13",
+    "label": "Weak fast RC, noise SD 0.005 Ohm",
+    "R_inf_ohm": 2.0,
+    "components": [
+      {
+        "R_ohm": 0.1,
+        "tau_s": 2.5e-06
+      },
+      {
+        "R_ohm": 10.0,
+        "tau_s": 0.01
+      }
+    ],
+    "f_min_Hz": 1.0,
+    "f_max_Hz": 100000.0,
+    "n_points": 101,
+    "noise_sd_per_component_ohm": 0.005,
+    "target_index": 0
+  },
+  {
+    "id": "C14",
+    "label": "Weak fast RC, noise SD 0.020 Ohm",
+    "R_inf_ohm": 2.0,
+    "components": [
+      {
+        "R_ohm": 0.1,
+        "tau_s": 2.5e-06
+      },
+      {
+        "R_ohm": 10.0,
+        "tau_s": 0.01
+      }
+    ],
+    "f_min_Hz": 1.0,
+    "f_max_Hz": 100000.0,
+    "n_points": 101,
+    "noise_sd_per_component_ohm": 0.02,
+    "target_index": 0
+  },
+  {
+    "id": "C15",
+    "label": "Sparse sampling, 6 points/decade",
+    "R_inf_ohm": 2.0,
+    "components": [
+      {
+        "R_ohm": 1.0,
+        "tau_s": 2.5e-06
+      },
+      {
+        "R_ohm": 10.0,
+        "tau_s": 0.01
+      }
+    ],
+    "f_min_Hz": 1.0,
+    "f_max_Hz": 100000.0,
+    "n_points": 31,
+    "noise_sd_per_component_ohm": 0.0,
+    "target_index": 0
+  },
+  {
+    "id": "C16",
+    "label": "Dense sampling, 30 points/decade",
+    "R_inf_ohm": 2.0,
+    "components": [
+      {
+        "R_ohm": 1.0,
+        "tau_s": 2.5e-06
+      },
+      {
+        "R_ohm": 10.0,
+        "tau_s": 0.01
+      }
+    ],
+    "f_min_Hz": 1.0,
+    "f_max_Hz": 100000.0,
+    "n_points": 151,
+    "noise_sd_per_component_ohm": 0.0,
+    "target_index": 0
+  },
+  {
+    "id": "C17",
+    "label": "Fast RC plus nearby stronger RC, 0.90 decade separation",
+    "R_inf_ohm": 2.0,
+    "components": [
+      {
+        "R_ohm": 1.0,
+        "tau_s": 2.5e-06
+      },
+      {
+        "R_ohm": 10.0,
+        "tau_s": 2e-05
+      }
+    ],
+    "f_min_Hz": 1.0,
+    "f_max_Hz": 100000.0,
+    "n_points": 101,
+    "noise_sd_per_component_ohm": 0.0,
+    "target_index": 0
+  },
+  {
+    "id": "C18",
+    "label": "Slow in-band control",
+    "R_inf_ohm": 2.0,
+    "components": [
+      {
+        "R_ohm": 10.0,
+        "tau_s": 0.1
+      }
+    ],
+    "f_min_Hz": 1.0,
+    "f_max_Hz": 100000.0,
+    "n_points": 101,
+    "noise_sd_per_component_ohm": 0.0,
+    "target_index": 0
+  },
+  {
+    "id": "C19",
+    "label": "Fast apex outside measured band",
+    "R_inf_ohm": 2.0,
+    "components": [
+      {
+        "R_ohm": 10.0,
+        "tau_s": 1e-06
+      }
+    ],
+    "f_min_Hz": 1.0,
+    "f_max_Hz": 100000.0,
+    "n_points": 101,
+    "noise_sd_per_component_ohm": 0.0,
+    "target_index": 0
+  },
+  {
+    "id": "C20",
+    "label": "Slow apex and center outside original range",
+    "R_inf_ohm": 2.0,
+    "components": [
+      {
+        "R_ohm": 10.0,
+        "tau_s": 3.0
+      }
+    ],
+    "f_min_Hz": 1.0,
+    "f_max_Hz": 100000.0,
+    "n_points": 101,
+    "noise_sd_per_component_ohm": 0.0,
+    "target_index": 0
+  }
+]

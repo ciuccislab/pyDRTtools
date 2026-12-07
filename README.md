@@ -1,89 +1,109 @@
 # pyDRTtools
 
-We are pleased to introduce the pyDRTtools, the python version of DRTtools for computing distribution relaxation times (DRT) from electrochemical impedance spectroscopy (EIS) data. 
+pyDRTtools recovers the distribution of relaxation times (DRT) from
+electrochemical impedance spectroscopy (EIS) data. It is the Python version
+of DRTtools and offers:
 
-**What is the pyDRTtools? Why would I want it?**
+- ridge (Tikhonov) DRT recovery with radial-basis-function or piecewise-linear
+  discretisation;
+- automatic selection of the regularization parameter λ (GCV, mGCV, rGCV,
+  L-curve, re-im, k-fold, blocked k-fold);
+- Bayesian credible bands from exact truncated-Gaussian Hamiltonian Monte Carlo
+  with several chains, R-hat and effective sample sizes;
+- Kramers-Kronig consistency scores with the Bayesian Hilbert transform (BHT);
+- Gaussian peak analysis of the recovered DRT;
+- diagnostics that say when the collocation grid cuts off a process and
+  which DRT peaks move with λ;
+- a desktop GUI, a headless Python API and a batch command line.
 
-pyDRTtools is a Python GUI that analyzes EIS data via the DRT model. pyDRTtools includes:
+![DRT recovered from the bundled example spectrum, with its 99% credible band](https://raw.githubusercontent.com/ciuccislab/pyDRTtools/main/docs/figures/bayesian_band.png)
 
-- an intuitive GUI for computing DRT based on Tikhonov regularization
+## Install
 
-- several options for optimizing the estimation of the DRT
+pyDRTtools needs Python 3.12 to 3.14. The GUI (PyQt5 and Matplotlib) is an
+optional extra. From a source checkout or an unpacked source archive, in the
+folder that contains `pyproject.toml`:
 
-- a sampler that allows you to determine the credible intervals of your DRT
-  
-- an optimal selection of the regularization parameter
-
-- Hilbert-transform subroutines that allow you to assess and score the quality of your data
-
-Hopefully, by now you are inclined to think that this toolbox may be useful to the interpretation of your EIS data. If you are interested, you will find an explanation of the toolbox's capabilities it in the user's guide as well as in the references below.
-
-## Distribution and Release Information
-
-pyDRTtools is freely available under the MIT license from this site.
-
-**System requirements**
-
-To install and run pyDRTtools, you need: Python >= 3
-
-**Installation details**
-
-For details about the installation procedures, you can consult the user manual [manual](manual)
-
-**Run the following on anaconda prompt:**
+```bash
+python -m pip install ".[gui]"   # GUI and scripting
+python -m pip install .          # headless scripting only
 ```
-conda create --name DRT pip ipython pandas matplotlib scikit-learn spyder
-conda activate DRT
-pip install cvxopt PyQt5
-pip install pyDRTtools
+
+From PyPI, `python -m pip install "pyDRTtools[gui]"` installs the newest
+published version: that is 0.2 until a 2.x release is published there, and on a
+Python older than 3.12. See [Installation](https://github.com/ciuccislab/pyDRTtools/blob/main/docs/installation.md) for
+Conda and the Windows installer.
+
+## Quick start
+
+Start the GUI with
+
+```bash
+pyDRTtools
 ```
-**ipython**
+
+or script a run on the bundled example spectrum (one ZARC element, `tau` = 0.1 s):
+
+```python
+from pyDRTtools import example_eis_path, load_eis_file, run_simple
+
+eis = load_eis_file(example_eis_path())        # a CSV or TXT file
+result = run_simple(eis, rbf_type="Gaussian", der_used="1st order")
+print(f"lambda = {result.lambda_value:.3g}, R_inf = {result.resistance:.2f} Ohm")
+print(result.out_tau.shape, result.gamma.shape)
 ```
-!launchGUI
-```
-**How to cite this work?**
 
-[1] Wan, T. H., Saccoccio, M., Chen, C., & Ciucci, F. (2015). Influence of the discretization methods on the distribution of relaxation times deconvolution: implementing radial basis functions with DRTtools. Electrochimica Acta, 184, 483-499.*
+## Documentation
 
-Link: https://doi.org/10.1016/j.electacta.2015.09.097
+The [documentation](https://ciuccislab.github.io/pyDRTtools/) covers the [quick start](https://github.com/ciuccislab/pyDRTtools/blob/main/docs/quickstart.md),
+the [user guide](https://github.com/ciuccislab/pyDRTtools/blob/main/docs/user-guide.md) for the GUI, scripting and the `pyDRTtools batch`
+command line, the [methods](https://github.com/ciuccislab/pyDRTtools/blob/main/docs/methods/tau-convention.md) (with the run times of
+[Bayesian credible bands](https://github.com/ciuccislab/pyDRTtools/blob/main/docs/methods/bayesian.md)), the
+[API reference](https://ciuccislab.github.io/pyDRTtools/api-reference/) and
+[migrating to 2.4](https://github.com/ciuccislab/pyDRTtools/blob/main/docs/migration.md): 2.4 removes `pyDRTtools.runs`
+(`simple_run`, `Bayesian_run`, `BHT_run`, `peak_analysis`) and the result
+attributes of `EIS_object`, and the helper modules of 0.2 (`basics`, `HMC`, …)
+have moved. The
+[tutorial notebook](https://github.com/ciuccislab/pyDRTtools/blob/main/tutorial/tutorial-pyDRTtools.ipynb) recovers known
+synthetic DRTs step by step. Changes are listed in the [changelog](https://github.com/ciuccislab/pyDRTtools/blob/main/CHANGELOG.md);
+[contributing](https://github.com/ciuccislab/pyDRTtools/blob/main/docs/contributing.md) explains how to run the checks.
+The [user manual (PDF)](https://github.com/ciuccislab/pyDRTtools/blob/main/manual/pyDRTtools_User_Manual.pdf) walks through the GUI with screenshots.
 
-if you want to add more details about standard regularization methods for computing the regularization parameter used in ridge regression, you should also cite the following references:
+Users of MATLAB DRTtools: [pyDRTtools and DRTtools](https://github.com/ciuccislab/pyDRTtools/blob/main/docs/user-guide.md#pydrttools-and-drttools) lists what the two tools share and where they differ by design.
 
-[2] A. Maradesa, B. Py, T.H. Wan, M.B. Effat, F. Ciucci, Selecting the Regularization Parameter in the Distribution of Relaxation Times, Journal of the Electrochemical Society, 170 (2023) 030502.
+To report a problem, include the output of `python -m pyDRTtools --about`.
 
-Link: https://doi.org/10.1149/1945-7111/acbca4
+## How to cite
 
-if you are presenting the *Bayesian credible intervals* generated by the pyDRTtools in any of your academic works, you should cite the following references also:
+[CITATION.cff](https://github.com/ciuccislab/pyDRTtools/blob/main/CITATION.cff) describes the software (title, version and authors) and
+names the 2015 article on radial basis functions, the first entry below, as
+the preferred citation. Please cite that article, the version of pyDRTtools
+you used, and the papers behind the methods you use:
 
-[3] Ciucci, F., & Chen, C. (2015). Analysis of electrochemical impedance spectroscopy data using the distribution of relaxation times: A Bayesian and hierarchical Bayesian approach. Electrochimica Acta, 167, 439-454.
+- DRT by radial basis functions (all runs): T. H. Wan, M. Saccoccio, C. Chen,
+  F. Ciucci, *Electrochimica Acta* 184 (2015) 483-499,
+  [doi:10.1016/j.electacta.2015.09.097](https://doi.org/10.1016/j.electacta.2015.09.097).
+- Ridge regression and its regularization: M. Saccoccio, T. H. Wan, C. Chen,
+  F. Ciucci, *Electrochimica Acta* 147 (2014) 470-482,
+  [doi:10.1016/j.electacta.2014.09.058](https://doi.org/10.1016/j.electacta.2014.09.058).
+- Selecting λ: A. Maradesa, B. Py, T. H. Wan, M. B. Effat, F. Ciucci,
+  *J. Electrochem. Soc.* 170 (2023) 030502,
+  [doi:10.1149/1945-7111/acbca4](https://doi.org/10.1149/1945-7111/acbca4).
+- Bayesian credible bands: F. Ciucci, C. Chen, *Electrochimica Acta* 167
+  (2015) 439-454,
+  [doi:10.1016/j.electacta.2015.03.123](https://doi.org/10.1016/j.electacta.2015.03.123);
+  M. B. Effat, F. Ciucci, *Electrochimica Acta* 247 (2017) 1117-1129,
+  [doi:10.1016/j.electacta.2017.07.050](https://doi.org/10.1016/j.electacta.2017.07.050).
+- BHT consistency scores: J. Liu, T. H. Wan, F. Ciucci, *Electrochimica Acta*
+  357 (2020) 136864,
+  [doi:10.1016/j.electacta.2020.136864](https://doi.org/10.1016/j.electacta.2020.136864).
 
-Link: https://doi.org/10.1016/j.electacta.2015.03.123
+Related reading: F. Ciucci, *Curr. Opin. Electrochem.* 13 (2019) 132-139
+(modeling EIS); F. Ciucci, *J. Electrochem. Soc.* 167 (2020) 126503 (Gaussian
+process Hilbert transform); J. Liu, F. Ciucci, *Electrochimica Acta* 331
+(2020) 135316 (Gaussian process DRT) and *J. Electrochem. Soc.* 167 (2020)
+026506 (deep-prior DRT).
 
-[4] Effat, M. B., & Ciucci, F. (2017). Bayesian and hierarchical Bayesian based regularization for deconvolving the distribution of relaxation times from electrochemical impedance spectroscopy data. Electrochimica Acta, 247, 1117-1129.
+## License and support
 
-Link: https://doi.org/10.1016/j.electacta.2017.07.050
-
-if you are using the pyDRTtools to compute the *Hilbert Transform*, you should cite:
-
-[5] Liu, J., Wan, T. H., & Ciucci, F. (2020).A Bayesian view on the Hilbert transform and the Kramers-Kronig transform of electrochemical impedance data: Probabilistic estimates and quality scores. Electrochimica Acta, 357, 136864.
-
-Link: https://doi.org/10.1016/j.electacta.2020.136864
-
-
-# References:
-1. Ciucci, F. (2020). The Gaussian process Hilbert transform (GP-HT): Testing the Consistency of electrochemical impedance spectroscopy data. Journal of The Electrochemical Society, 167, 12, 126503. [https://doi.org/10.1149/1945-7111/aba937](https://doi.org/10.1149/1945-7111/aba937)
-2. Liu, J., Wan, T. H., & Ciucci, F. (2020).A Bayesian view on the Hilbert transform and the Kramers-Kronig transform of electrochemical impedance data: Probabilistic estimates and quality scores. Electrochimica Acta, 357, 136864. [https://doi.org/10.1016/j.electacta.2020.136864](https://doi.org/10.1016/j.electacta.2020.136864)
-3. Ciucci, F. (2019). Modeling electrochemical impedance spectroscopy. Current Opinion in Electrochemistry, 13, 132-139. [doi.org/10.1016/j.coelec.2018.12.003](https://doi.org/10.1016/j.coelec.2018.12.003)
-4. Saccoccio, M., Wan, T. H., Chen, C., & Ciucci, F. (2014). Optimal regularization in distribution of relaxation times applied to electrochemical impedance spectroscopy: ridge and lasso regression methods-a theoretical and experimental study. Electrochimica Acta, 147, 470-482. [doi.org/10.1016/j.electacta.2014.09.058](https://doi.org/10.1016/j.electacta.2014.09.058)
-5. Wan, T. H., Saccoccio, M., Chen, C., & Ciucci, F. (2015). Influence of the discretization methods on the distribution of relaxation times deconvolution: implementing radial basis functions with DRTtools. Electrochimica Acta, 184, 483-499. [doi.org/10.1016/j.electacta.2015.09.097](https://doi.org/10.1016/j.electacta.2015.09.097)
-6. Ciucci, F., & Chen, C. (2015). Analysis of electrochemical impedance spectroscopy data using the distribution of relaxation times: a Bayesian and hierarchical Bayesian approach. Electrochimica Acta, 167, 439-454. [doi.org/10.1016/j.electacta.2015.03.123](https://doi.org/10.1016/j.electacta.2015.03.123)
-7. Effat, M. B., & Ciucci, F. (2017). Bayesian and hierarchical Bayesian based regularization for deconvolving the distribution of relaxation times from electrochemical impedance spectroscopy data. Electrochimica Acta, 247, 1117-1129. [doi.org/10.1016/j.electacta.2017.07.050](https://doi.org/10.1016/j.electacta.2017.07.050)
-8. Liu, J., & Ciucci, F. (2019). The Gaussian process distribution of relaxation times: a machine learning tool for the analysis and prediction of electrochemical impedance spectroscopy data. Electrochimica Acta, 135316. [doi.org/10.1016/j.electacta.2019.135316](https://doi.org/10.1016/j.electacta.2019.135316)
-9. Liu, J., & Ciucci, F. (2020). The deep-prior distribution of relaxation times. Journal of The Electrochemical Society, 167(2), 026506. [10.1149/1945-7111/ab631a](https://iopscience.iop.org/article/10.1149/1945-7111/ab631a/meta)
-10. A. Maradesa, B. Py, T.H. Wan, M.B. Effat, F. Ciucci, Selecting the Regularization Parameter in the Distribution of Relaxation Times, Journal of the Electrochemical Society, 170 (2023) 030502.
-Link: https://doi.org/10.1149/1945-7111/acbca4
-
-
-**How to get support?**
-
-Just write to francesco.ciucci@ust.hk or francesco.ciucci@uni-bayreuth.de
+MIT license. Questions: francesco.ciucci@uni-bayreuth.de.

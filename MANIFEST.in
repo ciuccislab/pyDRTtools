@@ -1,0 +1,10 @@
+# The sdist carries the package (added by setuptools with README.md, LICENSE and
+# pyproject.toml) plus the changelog and citation metadata; tests, docs,
+# scripts, the tutorial and the Windows packaging live in the repository only.
+include CHANGELOG.md CITATION.cff
+prune tests
+prune docs
+prune scripts
+prune tutorial
+prune packaging
+global-exclude *.py[cod] __pycache__ .DS_Store

@@ -1,0 +1,11 @@
+# Enforce LF so byte-exact fixtures survive Windows checkouts unchanged.
+* text=auto eol=lf
+
+*.npz binary
+*.png binary
+
+*.ipynb text eol=lf -diff
+
+# cmd.exe can miss a goto label in a batch file with LF line ends.
+*.bat text eol=crlf
+*.ico binary
