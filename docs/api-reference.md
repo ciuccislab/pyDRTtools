@@ -49,19 +49,19 @@ same. Matching is exact.
 
 `RidgeOptions`, `BayesianOptions` and `PeakOptions` default to the collocation
 grid `options.DEFAULT_TAU_MODE`, `options.DEFAULT_TAU_EXTENSION`
-(`"1/(2pi f)"`, `(0, 0.8)`); `BHTOptions` keeps the legacy grid
+(`"1/(2pi f)"`, `(0, 0.8)`); `BHTOptions` uses the legacy grid
 `options.LEGACY_GRID` (`"1/f"`, `(0, 0)`), also named
 `options.BHT_TAU_MODE`, `options.BHT_TAU_EXTENSION`
 ([BHT](methods/bht.md#collocation-grid)).
 
 | Name | Value | Use |
 | --- | --- | --- |
-| `options.DEFAULT_TAU_MODE` | `"1/(2pi f)"` | the `tau_mode` of the default grid since 2.4.4 |
+| `options.DEFAULT_TAU_MODE` | `"1/(2pi f)"` | the `tau_mode` of the default grid |
 | `options.DEFAULT_TAU_EXTENSION` | `(0.0, 0.8)` | its `tau_extension`, 0.8 decade toward slow times |
-| `options.LEGACY_GRID` | `{"tau_mode": "1/f", "tau_extension": (0.0, 0.0)}`, read-only | the grid of 2.4.3 and MATLAB DRTtools: `run_simple(path, **LEGACY_GRID)` gives its numbers back |
+| `options.LEGACY_GRID` | `{"tau_mode": "1/f", "tau_extension": (0.0, 0.0)}`, read-only | the `1/f` grid of MATLAB DRTtools: `run_simple(path, **LEGACY_GRID)` runs on it |
 
 `LEGACY_GRID` is also importable from the package root,
-`pyDRTtools.LEGACY_GRID` ([Migration](migration.md)). It is a read-only
+`pyDRTtools.LEGACY_GRID` ([The default collocation grid](methods/tau-convention.md#the-default-collocation-grid)). It is a read-only
 mapping (`types.MappingProxyType`): assigning to it raises `TypeError`, so no
 script can change the grid of later runs that unpack it; `dict(LEGACY_GRID)`
 gives a copy to edit.

@@ -92,7 +92,7 @@ def test_jsd_matches_quadpack_componentwise_and_vectorized():
         single = [_jsd(*args)[0] for args in zip(MU_P, SIGMA_P**2, MU_Q, SIGMA_Q**2)]
     np.testing.assert_allclose(vectorized, JSD_REF, rtol=0.0, atol=ABS_TOL)
     np.testing.assert_array_equal(vectorized, single)
-    # A narrow Gaussian centred in a wide one; a 150-node Gauss-Hermite rule gave 0.6688.
+    # A narrow Gaussian centred in a wide one; a 150-node Gauss-Hermite rule would give 0.6688.
     assert _jsd(0.0, 0.02**2, 0.0, 1.0)[0] == pytest.approx(0.6056189788514331, abs=ABS_TOL)
 
 
@@ -642,7 +642,7 @@ def test_the_legacy_prior_ignores_induct_used():
 
 
 def test_the_legacy_prior_scores_the_example_spectrum():
-    """The legacy nuisance column of the imaginary part, 2 pi f in Hz, once put the search centre below the DRT."""
+    """The legacy prior scores the example spectrum as consistent in both parts."""
     result = api.run_bht_consistency(api.load_eis_file(EXAMPLE), legacy_prior=True)
     assert result.status == "ok"
     for part in ("re", "im"):
@@ -674,7 +674,7 @@ def test_the_legacy_prior_does_not_depend_on_where_the_frequency_window_lies():
         np.testing.assert_allclose(other.theta_im, first.theta_im, rtol=1e-3)
 
 
-# The example spectrum with the default prior, recorded in 2.4.3 (every run fits L_0). The optimizer stops on
+# Reference values of the example spectrum with the default prior (every run fits L_0). The optimizer stops on
 # ftol = 1e-12 along a nearly flat NMLL valley, so the hyperparameters agree across BLAS builds to about 1e-5 and the
 # scores, which depend on them smoothly, more closely.
 EXAMPLE_THETA_RE = [0.04868192599604231, 15.640892182266432, 5.809153750496575]
@@ -1062,7 +1062,7 @@ def test_run_batch_records_failed_bht_items(monkeypatch):
     assert ok.succeeded == 1 and ok.items[0].result.status == "ok"
 
 
-# --------------------------------------------------------------------------- reviewer regressions (2.4.3)
+# --------------------------------------------------------------------------- inductive and degenerate spectra
 
 
 def _inductive_two_zarc(L=2e-6, seed=0):
@@ -1077,8 +1077,8 @@ def _inductive_two_zarc(L=2e-6, seed=0):
 
 @pytest.mark.parametrize("induct_used", [0, 1, 2])
 def test_an_inductive_tail_keeps_the_real_part_scores(induct_used):
-    """2.4.1 fitted no L_0 with induct_used=0, the GUI default: s_1sigma of the real part fell to 0 and the Hilbert
-    transform of the imaginary part missed Z'(f_min) by 7 Ohm. Every run now fits L_0."""
+    """Every run fits L_0, also with induct_used=0, the GUI default. Without L_0, s_1sigma of the real part falls to 0
+    and the Hilbert transform of the imaginary part misses Z'(f_min) by 7 Ohm."""
     entry = _inductive_two_zarc()
     assert (entry.Z_double_prime > 0).sum() > 5
     result = api.run_bht_consistency(entry, induct_used=induct_used)
@@ -1090,9 +1090,9 @@ def test_an_inductive_tail_keeps_the_real_part_scores(induct_used):
 
 
 def test_the_matlab_inductive_spectrum_keeps_its_real_part_scores():
-    """The spectrum of MATLAB DRTtools 2.1.3 (comments/repro): L = 0.2 uH, 0.3 % noise, 6 of 71 points with Z'' > 0.
-    MATLAB: s_res_re(1 sigma) 0.08 without L, 0.85 with L; pyDRTtools 2.4.1 at induct_used=0: 0.04. Python has no BHT
-    run without L_0, so MATLAB's BHTInductiveDataWithoutL warning has no counterpart here."""
+    """The spectrum of MATLAB DRTtools (comments/repro): L = 0.2 uH, 0.3 % noise, 6 of 71 points with Z'' > 0.
+    MATLAB: s_res_re(1 sigma) 0.08 without L, 0.85 with L. Python has no BHT run without L_0, so MATLAB's
+    BHTInductiveDataWithoutL warning has no counterpart here."""
     freq = np.logspace(6.0, -1.0, 71)
     omega = 2 * np.pi * freq
     Z = 4.0 + 1j * omega * 2e-7 + 60 / (1 + (1j * omega * 2e-4) ** 0.85) + 6 / (1 + (1j * omega * 0.2) ** 0.7)
@@ -1113,7 +1113,7 @@ def test_fitting_l0_leaves_a_spectrum_without_inductance_unchanged():
 
 def test_a_spectrum_without_relaxation_has_unavailable_shape_scores():
     """A pure resistance: R_inf takes the real part and the DRT means are round-off, so s_mu, s_HD and s_JSD are NaN
-    with a warning, while the residual scores stay; 2.4.1 returned s_mu = 0 for 10 Ohm and 1 for 0 Ohm."""
+    with a warning, while the residual scores stay, for 10 Ohm and for 0 Ohm alike."""
     freq = np.logspace(5.0, -2.0, 35)
     for value in (10.0, 0.0):
         entry = api.EIS_object(freq, np.full(freq.size, value), np.zeros(freq.size))

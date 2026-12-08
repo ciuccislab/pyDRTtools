@@ -26,7 +26,7 @@ def main(root, out):
     ax.set_xlabel(r"$x=\ln(\tau/\tau_m)$ (shape factor $\varepsilon=1$)")
     ax.set_ylabel(r"$\phi(\varepsilon x)$")
     ax.legend(frameon=False, fontsize=9)
-    fig.savefig(f"{out}/rbf_shapes.pdf")
+    fig.savefig(f"{out}/rbf_shapes.pdf", metadata={"CreationDate": None})
 
     data = root + "/tutorial/data/2ZARC3.csv"
     fig, ax = plt.subplots(figsize=(5.6, 3.6), layout="constrained")
@@ -44,7 +44,7 @@ def main(root, out):
     ax.set_xlabel(r"$\lambda$")
     ax.set_ylabel("score / minimum score")
     ax.legend(frameon=False, fontsize=9)
-    fig.savefig(f"{out}/lambda_scores.pdf")
+    fig.savefig(f"{out}/lambda_scores.pdf", metadata={"CreationDate": None})
     for cv in ("LC", "re-im", "kf", "blocked-kf-1se"):
         r = run_simple(data, cv_type=cv)
         print(cv, r.lambda_selection.lambda_, r.lambda_selection.effective_method)

@@ -1,7 +1,7 @@
 # Boundary20 spectra
 
-The 20 synthetic spectra of the Boundary20 study (24 November 2026), a tester's
-review of targets near and past the fast end of the collocation grid. Each is
+The 20 synthetic spectra of the Boundary20 study, a set of targets near and
+past the fast end of the collocation grid. Each is
 a sum of ideal RC elements,
 
     Z(f) = R_inf + sum_k R_k / (1 + j 2 pi f tau_k),   R_inf = 2 Ohm,

@@ -1,9 +1,9 @@
-"""End-to-end regressions of the 2.4.1 audit on the three benchmark spectra.
+"""End-to-end tests on the three benchmark spectra.
 
 Every test runs a whole method through the public API on a noise-free two-RC spectrum, on the measured-style
-ZARC spectrum ``zarc_data.txt`` and on the battery spectrum ``LIB_data.txt``, and checks the properties the audit
-fixed: the collocation grid, the conditioning of the Bayesian band, the flat BHT prior, the lambda selection
-with and without the blocked-kf-1se fallback of a lower-end lambda and the inductive discard.
+ZARC spectrum ``zarc_data.txt`` and on the battery spectrum ``LIB_data.txt``, and checks the collocation grid,
+the conditioning of the Bayesian band, the flat BHT prior, the lambda selection with and without the
+blocked-kf-1se fallback of a lower-end lambda and the inductive discard.
 """
 
 import re
@@ -121,7 +121,7 @@ def test_two_rc_bayesian_band_on_a_custom_grid_stays_out_of_both_tails(two_rc):
 
 
 def _negligible_inductance(result):
-    """Every BHT run fits L_0 (2.4.3); on a spectrum without inductance omega_max L_0 is below 1 % of |Z|."""
+    """Every BHT run fits L_0; on a spectrum without inductance omega_max L_0 is below 1 % of |Z|."""
     omega_max = 2 * np.pi * result.frequency.max()
     return abs(result.inductance) * omega_max < 0.01 * np.abs(result.b_re + 1j * result.b_im).max()
 
@@ -172,7 +172,7 @@ def test_zarc_bht_without_inductance(zarc):
 
 
 def test_lib_gcv_falls_back_to_blocked_kf_1se_by_default_and_keeps_its_lower_end_without_the_fallback(lib):
-    # The legacy grid 1/f, on which GCV selects the lower end here and the 2.3.x fallback lambda was measured.
+    # The legacy grid 1/f, on which GCV selects the lower end here and the reference fallback lambda was measured.
     with expected_warnings(LOWER_END.format("GCV"), allowed=(EDGE_PEAK,)):
         start = time.perf_counter()
         result = api.run_simple(lib, cv_type="GCV", fallback_on_boundary=False, **LEGACY_GRID)
@@ -181,7 +181,7 @@ def test_lib_gcv_falls_back_to_blocked_kf_1se_by_default_and_keeps_its_lower_end
     selection = result.lambda_selection
     assert (selection.requested_method, selection.effective_method, selection.at_boundary) == ("GCV", "GCV", True)
     assert not selection.fallback_reason and result.b_re.size == lib.freq.size == 107
-    # fallback_on_boundary="auto": blocked validation finds a larger lambda, the 2.3.x fallback lambda.
+    # fallback_on_boundary="auto": blocked validation finds a larger lambda, the reference value 10^-3.6.
     with expected_warnings(FALLBACK.format("GCV"), allowed=(EDGE_PEAK, FALLBACK_GRID)):
         result = api.run_simple(lib, cv_type="GCV", **LEGACY_GRID)
     selection = result.lambda_selection

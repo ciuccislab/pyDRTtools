@@ -68,52 +68,48 @@ TAU_MODE_ALIASES = {
     "reciprocal_frequency": "1/f",
     "characteristic_time": "1/(2pi f)",
 }
-# The default collocation grid of the ridge, Bayesian and peak runs since 2.4.4 (BHT keeps the legacy grid): nodes at
+# The default collocation grid of the ridge, Bayesian and peak runs (BHT uses the legacy grid): nodes at
 # the characteristic times 1/(2 pi f), continued 0.8 decade toward slow times, so that it covers the window
 # [1/(2 pi f_max), 1/(2 pi f_min)] the data constrain and still reaches as far toward slow times as the legacy grid.
 DEFAULT_TAU_MODE = "1/(2pi f)"
 DEFAULT_TAU_EXTENSION = (0.0, 0.8)
-# The legacy grid, the default of 2.4.3 and earlier and of MATLAB DRTtools ('reciprocal_frequency'): nodes at 1/f,
-# not extended. Pass it to a run to get the numbers of those versions back. Read-only, so that no script can change
-# the grid of every later run that unpacks it.
+# The legacy grid, the default of MATLAB DRTtools ('reciprocal_frequency'): nodes at 1/f, not extended. Pass it to a
+# run to collocate on that grid. Read-only, so that no script can change the grid of every later run that unpacks it.
 LEGACY_GRID = MappingProxyType({"tau_mode": "1/f", "tau_extension": (0.0, 0.0)})
 # The default grid of the Bayesian Hilbert transform: the legacy grid. On the nodes 1/(2 pi f) it tells a
 # Kramers-Kronig consistent spectrum from an inconsistent one much less well (see BHTOptions).
 BHT_TAU_MODE, BHT_TAU_EXTENSION = LEGACY_GRID["tau_mode"], LEGACY_GRID["tau_extension"]
 
 COMBINED, RE_DATA, IM_DATA = "Combined Re-Im Data", "Re Data", "Im Data"
-# Bases of 0.2 that are gone: their slowly decaying tails took up the series resistance (R_inf came out as 0)
-# and left residuals far above the noise.
-REMOVED_RBF_TYPES = ("Inverse Quadric", "Cauchy")
-_REMOVED_PWL_PENALTY_MODE = (
-    "pwl_penalty_mode is not available since 2.4.1: the 'continuous' and 'natural_cubic' PWL penalties are gone, "
-    "and PWL penalizes the integral of the squared first or second derivative of its interpolant in log(tau). "
+# Bases that are not accepted: their slowly decaying tails take up the series resistance (R_inf comes out as 0)
+# and leave residuals far above the noise.
+REFUSED_RBF_TYPES = ("Inverse Quadric", "Cauchy")
+_REFUSED_PWL_PENALTY_MODE = (
+    "pwl_penalty_mode is not available: PWL penalizes the integral of the squared first or second derivative of its interpolant in log(tau). "
     "Remove the pwl_penalty_mode option."
 )
-_REMOVED_RBF_FORWARD_WINDOW = (
-    "rbf_forward_window is not available since 2.4.1: the A matrix is always integrated over the full line of "
-    "x = ln(tau/tau_m), the 2.x default, and the finite window that reproduced the Inverse Quadratic matrix of 0.2 "
-    "is gone. Remove the rbf_forward_window option."
+_REFUSED_RBF_FORWARD_WINDOW = (
+    "rbf_forward_window is not available: the A matrix is always integrated over the full line of "
+    "x = ln(tau/tau_m). Remove the rbf_forward_window option."
 )
-_REMOVED_SHAPE_OPTIONS = {
-    "pwl_penalty_mode": _REMOVED_PWL_PENALTY_MODE,
-    "rbf_forward_window": _REMOVED_RBF_FORWARD_WINDOW,
+_REFUSED_SHAPE_OPTIONS = {
+    "pwl_penalty_mode": _REFUSED_PWL_PENALTY_MODE,
+    "rbf_forward_window": _REFUSED_RBF_FORWARD_WINDOW,
 }
-_REMOVED_BHT_START = (
-    "{0} is not available since 2.4.1: BHT fits once from its deterministic start, and the 20-attempt retry loop "
-    "with its random starts is gone, so results can differ from 2.x runs that passed rng. Remove the {0} option."
+_REFUSED_BHT_START = (
+    "{0} is not available: BHT fits once from its deterministic start, with no random restarts. Remove the {0} option."
 )
-# Options that are gone, with the message that passing one raises; a class also rejects those of its bases.
-REMOVED_OPTIONS = {
-    "RidgeOptions": _REMOVED_SHAPE_OPTIONS,
+# Options that are not accepted, with the message that passing one raises; a class also rejects those of its bases.
+REFUSED_OPTIONS = {
+    "RidgeOptions": _REFUSED_SHAPE_OPTIONS,
     "BHTOptions": {
-        **_REMOVED_SHAPE_OPTIONS,
-        "rng": _REMOVED_BHT_START.format("rng"),
-        "bht_seed": _REMOVED_BHT_START.format("bht_seed"),
+        **_REFUSED_SHAPE_OPTIONS,
+        "rng": _REFUSED_BHT_START.format("rng"),
+        "bht_seed": _REFUSED_BHT_START.format("bht_seed"),
     },
     "BayesianOptions": {
-        "chunk_size": "chunk_size is not available since 2.4.1: the band quantiles are evaluated in fixed chunks of 64 "
-        "output-tau rows, the 2.x default, with the same results. Remove the chunk_size option.",
+        "chunk_size": "chunk_size is not available: the band quantiles are evaluated in fixed chunks of 64 "
+        "output-tau rows. Remove the chunk_size option.",
     },
 }
 # "0th order" penalizes int gamma(u)**2 du, the L2 Gram matrix of the basis (MATLAB DRTtools' '0th-order');
@@ -169,10 +165,10 @@ def _validate_derivative_order(name, der_used) -> str:
 
 def _validate_rbf_type(name, rbf_type) -> str:
     """Return the canonical basis name; the DRTtools spellings are accepted."""
-    if isinstance(rbf_type, str) and rbf_type in REMOVED_RBF_TYPES:
+    if isinstance(rbf_type, str) and rbf_type in REFUSED_RBF_TYPES:
         raise ValueError(
-            f"{name}={rbf_type!r} is not available since 2.3.7: with this basis the fit took the series resistance "
-            "into the DRT (R_inf came out as 0). Use 'Gaussian' or a Matern basis."
+            f"{name}={rbf_type!r} is not available: with this basis the fit takes the series resistance "
+            "into the DRT (R_inf comes out as 0). Use 'Gaussian' or a Matern basis."
         )
     canonical = RBF_TYPE_ALIASES.get(rbf_type, rbf_type) if isinstance(rbf_type, str) else None
     if canonical not in RBF_TYPES:
@@ -260,10 +256,10 @@ def _validate_tau_mode(name, value) -> str:
 
 
 def _validate_sampler(name, value) -> str:
-    """Return one of :data:`SAMPLER_OPTIONS`; the removed ``"gibbs"`` names its removal."""
+    """Return one of :data:`SAMPLER_OPTIONS`; ``"gibbs"`` is rejected with a message of its own."""
     if isinstance(value, str) and value == "gibbs":
         raise ValueError(
-            "sampler='gibbs' is not available since 2.4.1: the coordinate Gibbs sampler did not mix on the "
+            "sampler='gibbs' is not available: a coordinate Gibbs sampler does not mix on the "
             "correlated DRT posterior. Use 'auto' (the default), 'rejection' or 'hmc'."
         )
     return _validate_choice(name, value, SAMPLER_OPTIONS)
@@ -426,14 +422,14 @@ def _validate_fields(options, checks) -> None:
 
 def _reject_removed(cls, kwargs) -> None:
     for base in cls.__mro__:
-        for name, message in REMOVED_OPTIONS.get(base.__name__, {}).items():
+        for name, message in REFUSED_OPTIONS.get(base.__name__, {}).items():
             if name in kwargs:
                 raise OptionError(message)
 
 
 class _Options:
     def __new__(cls, *args, **kwargs):
-        # Here, not in __post_init__, so that a removed option names its removal instead of failing as unknown.
+        # Here, not in __post_init__, so that a rejected option raises its own message, not the unknown-keyword error.
         _reject_removed(cls, kwargs)
         return super().__new__(cls)
 
@@ -544,10 +540,10 @@ class RidgeOptions(_Options):
         ``tau_extension`` of it, no ``tau_grid``) ``"auto"`` also asks blocked validation, by the same
         rule, after a GCV, mGCV or rGCV selection (not kf) inside the interval
         when the same selector selects the lower end on the legacy grid
-        ``tau = 1/f``: a stopgap that
-        gives default runs the lambda of 2.4.3 on measured spectra such as
-        ``data_1.csv`` (it costs one more scan on ``1/f``, and the blocked
-        validation, about 13 s there, when it fires). ``True`` always
+        ``tau = 1/f``, so that default runs on measured spectra such as
+        ``data_1.csv`` fall back as they do on the legacy grid (it costs one
+        more scan on ``1/f``, and the blocked validation, about 13 s there,
+        when it fires). ``True`` always
         switches to ``"blocked-kf-1se"`` from the lower end; ``False`` never
         switches and keeps the selection with its boundary warning.
     output_tau_density : int, default=10
@@ -557,12 +553,12 @@ class RidgeOptions(_Options):
         at the characteristic relaxation times ``tau_m = 1/(2 pi f_m)``, where
         a Debye element with relaxation time ``tau_m`` has its ``-Z''`` apex
         at ``f_m`` (MATLAB DRTtools' ``'characteristic_time'``); ``"1/f"``
-        keeps the legacy nodes ``tau_m = 1/f_m``, the default before 2.4.4
-        (MATLAB DRTtools' default ``'reciprocal_frequency'``). ``"1/(2πf)"``,
+        places them at the legacy nodes ``tau_m = 1/f_m`` (MATLAB DRTtools'
+        default ``'reciprocal_frequency'``). ``"1/(2πf)"``,
         ``"reciprocal_frequency"`` and ``"characteristic_time"`` are accepted
         as aliases. It combines with ``tau_extension``, which continues the
         selected grid past its fast and slow ends. ``tau_mode="1/f"`` with
-        ``tau_extension=(0, 0)`` gives the legacy grid and its numbers.
+        ``tau_extension=(0, 0)`` gives the legacy grid.
     tau_extension : tuple of float, default=(0.0, 0.8)
         ``(fast, slow)`` decades by which the collocation grid of ``tau_mode``
         continues below its fast end and above its slow end, at the mean log
@@ -656,14 +652,14 @@ class BayesianOptions(RidgeOptions):
     ----------
     sampler : {"auto", "rejection", "hmc"}, default="auto"
         ``"rejection"`` draws independent, exact samples with an orthant
-        rejection envelope (MATLAB DRTtools 2.1.3); ``"hmc"`` runs exact HMC.
+        rejection envelope (MATLAB DRTtools); ``"hmc"`` runs exact HMC.
         ``"auto"`` tries the envelope on 256 pilot proposals from a fixed
         random stream, independent of ``seed``, and uses rejection when at
         least 8 are accepted, else HMC; the pilot draws are discarded.
         Rejection fills the same chains (``NMC_sample`` per chain, ``burn_in``
         discarded) and ignores the HMC controls below. A forced
         ``"rejection"`` run stops with a ``SolverError`` after 65 536
-        consecutive rejected proposals. ``"gibbs"`` was removed in 2.4.1.
+        consecutive rejected proposals. ``"gibbs"`` is not accepted.
     NMC_sample : int, default=750
         Stored draws per chain, burn-in included.
     burn_in : int, optional
@@ -690,7 +686,7 @@ class BayesianOptions(RidgeOptions):
         time until a warmup trajectory needs more than
         ``max_bounces_per_trajectory`` reflections, and draws the time from
         then on; like the warmup halving, the choice is frozen after burn-in.
-        ``False`` always keeps the fixed time. MATLAB DRTtools 2.1.3 always
+        ``False`` always keeps the fixed time. MATLAB DRTtools always
         draws it (``True``). ``diagnostics["random_trajectory_time"]`` says,
         per chain, whether it was drawn.
     max_bounces_per_trajectory : int, default=10000
@@ -698,7 +694,7 @@ class BayesianOptions(RidgeOptions):
         is rejected and the chain stays put. A chain of which more than half
         of the first 100 trajectories need more, or fewer than 5 move it,
         stops the run with a ``SolverError``: raising this cap is one remedy.
-        5000 in 2.4.1; 10 000 as in MATLAB DRTtools.
+        10 000 as in MATLAB DRTtools.
     parallel : bool, default=False
         Run the chains in worker processes with identical draws; a script must
         start the run under ``if __name__ == "__main__":``. When the processes
@@ -795,8 +791,7 @@ class BHTOptions(_Options):
         with ``Z'' < 0``. Without L_0 an inductive tail is fitted by a negative
         DRT at short tau, whose Hilbert transform shifts the predicted real part
         and collapses the real-part scores; on a spectrum without inductance the
-        fitted L_0 is close to 0 and the scores are unchanged. (2.4.1 fitted no
-        L_0 with 0 or 2.)
+        fitted L_0 is close to 0 and the scores are unchanged.
     legacy_prior : bool, default=False
         Use the prior of Liu et al. (2020): R_inf and L_0 are shrunk towards 0
         by the Gaussian prior of the DRT coefficients.

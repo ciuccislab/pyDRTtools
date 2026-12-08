@@ -22,7 +22,7 @@ METHOD_SIMPLE = "simple"
 METHOD_BAYESIAN = "bayesian"
 METHOD_BHT_CONSISTENCY = "bht_consistency"
 METHOD_PEAK_ANALYSIS = "peak_analysis"
-# Other spellings of the method labels, as used by older scripts ("credit", "BHT", "peak").
+# Other accepted spellings of the method labels ("credit", "BHT", "peak").
 _METHOD_ALIASES = {
     "credit": METHOD_BAYESIAN,
     "bht": METHOD_BHT_CONSISTENCY,
@@ -429,7 +429,7 @@ class BHTConsistencyResult(_Result):
     frequency, tau : numpy.ndarray
         Input frequencies and collocation times, as ``options.tau_mode``,
         ``options.tau_extension`` or ``options.tau_grid`` sets them: by
-        default ``1/frequency``, the legacy grid, which BHT keeps although
+        default ``1/frequency``, the legacy grid, which BHT uses although
         the ridge runs default to ``1/(2 pi frequency)`` (see
         :class:`~pyDRTtools.options.BHTOptions`).
     scores : mapping

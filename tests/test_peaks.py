@@ -156,7 +156,7 @@ def test_half_maximum_window_interpolates_crossings_and_stops_at_the_grid_ends()
 
 
 @pytest.mark.parametrize("peak_method", ["separate", "combine"])
-def test_a_peak_narrower_than_the_old_width_limit_is_fitted(monkeypatch, peak_method):
+def test_a_very_narrow_peak_is_fitted(monkeypatch, peak_method):
     gamma, tau = _mixture([-1.0, 1.5], [2.0, 1.0], [25.0, 4.0], points=1601)  # widths 0.04 and 0.25 in ln tau
     _patch_simple(monkeypatch, gamma, tau)
     result = api.run_peak_analysis(make_entry(), N_peaks=2, peak_method=peak_method)
@@ -290,7 +290,7 @@ def test_a_shoulder_is_seeded_at_the_largest_positive_residual_instead_of_raisin
 @pytest.mark.parametrize("peak_method", ["separate", "combine"])
 @pytest.mark.parametrize("n_peaks", [3, 5])
 def test_the_peaks_do_not_depend_on_the_impedance_unit(n_peaks, peak_method):
-    # Three ZARCs behind 10 Ohm; at 1e-6 of the scale the fits in Ohm squared stopped near their start.
+    # Three ZARCs behind 10 Ohm; at 1e-6 of the scale a fit in Ohm squared would stop near its start.
     freq = np.logspace(6.0, -2.0, 81)
     omega = 2.0 * np.pi * freq
     Z = 10.0 + sum(R / (1.0 + (1j * omega * tau) ** 0.9) for R, tau in ((45.0, 1e-3), (37.0, 3e-2), (20.0, 2.0)))
@@ -456,7 +456,7 @@ def test_frequency_ordered_separate_fits_are_seeded_on_the_drt_maxima_in_tau_ord
     ],
 )
 def test_most_prominent_and_combine_keep_the_largest_positive_residual_seeds(peak_method, n_peaks, relative_l2_error):
-    # The errors were recorded on the legacy grid.
+    # The reference errors are those of the legacy grid.
     result, _ = _data_1_peaks(n_peaks, peak_method=peak_method, **LEGACY_GRID)
     assert result.relative_l2_error == pytest.approx(relative_l2_error, rel=1e-12, abs=0.0)
     if peak_method == "combine":
@@ -469,7 +469,7 @@ def test_most_prominent_and_combine_keep_the_largest_positive_residual_seeds(pea
 
 
 def test_the_combined_fit_of_data_1_completes_at_the_largest_allowed_peak_count():
-    # min(10, 107 // 3) peaks; the exact trust-region step of the joint fit failed with "SVD did not converge" on
+    # min(10, 107 // 3) peaks; the exact trust-region step of the joint fit can fail with "SVD did not converge" on
     # Apple Accelerate.
     result, _ = _data_1_peaks(10, peak_method="combine")
     assert result.component_curves.shape[0] == 10
@@ -699,7 +699,7 @@ def test_the_drt_export_writes_the_peak_table_above_the_curves_and_into_the_meta
     assert rows[0] == PEAK_TABLE_HEADER
     np.testing.assert_array_equal(np.asarray(rows[1:3], dtype=float), np.column_stack(list(table.values())))
     assert [row[0] for row in rows[1:3]] == ["1", "2"]
-    # An empty line, then the curves as before, read back bit-exact.
+    # An empty line, then the curves, read back bit-exact.
     lines = (tmp_path / "peak_drt_peaks.csv").read_text(encoding="utf-8-sig").splitlines()
     assert lines[3] == "" and lines[4] == "tau_s,Gaussian_1,Gaussian_2"
     curves = np.column_stack((example_peaks.simple.out_tau, *example_peaks.component_curves))

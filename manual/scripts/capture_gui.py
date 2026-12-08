@@ -82,7 +82,7 @@ def main():
             figure = window._canvas.figure
             size = figure.get_size_inches()
             figure.set_size_inches(PLOT_SIZE, forward=False)
-            figure.savefig(OUT / f"{name}.pdf")
+            figure.savefig(OUT / f"{name}.pdf", metadata={"CreationDate": None})  # no build date in the figure
             figure.set_size_inches(size, forward=False)
 
     def export(label):

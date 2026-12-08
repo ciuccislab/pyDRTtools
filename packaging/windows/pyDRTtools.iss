@@ -1,6 +1,6 @@
 ; Inno Setup 6 script of the per-user Windows installer (no administrator rights needed).
 ; build.bat passes the version and the build folder:
-;   ISCC /DMyAppVersion=2.4.6 /DBuildDir=<checkout>\build\windows pyDRTtools.iss
+;   ISCC /DMyAppVersion=2.5.1 /DBuildDir=<checkout>\build\windows pyDRTtools.iss
 ; Relative paths are relative to this file.
 
 #ifndef MyAppVersion
@@ -17,7 +17,7 @@
 #define MyAppUserModelID "Ciuccislab.pyDRTtools"
 
 [Setup]
-; The AppId of the 2.2.10 installer, so that a new version replaces an earlier installation.
+; A fixed AppId, so that an installation replaces an existing one.
 AppId={{A19B726A-933A-4FD9-A119-8CB933763515}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
@@ -54,7 +54,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [InstallDelete]
-; Libraries of an earlier version must not mix with the new ones (other NumPy, SciPy or Qt builds).
+; Libraries of an existing installation must not mix with the new ones (other NumPy, SciPy or Qt builds).
 Type: filesandordirs; Name: "{app}\_internal"
 
 [Files]

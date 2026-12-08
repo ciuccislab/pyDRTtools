@@ -122,8 +122,8 @@ def run_simple(
     """Recover the DRT by ridge regression.
 
     The collocation grid is ``tau = 1/(2 pi f)`` continued 0.8 decade toward slow times (``tau_mode="1/(2pi f)"``,
-    ``tau_extension=(0, 0.8)``); ``tau_mode="1/f", tau_extension=(0, 0)`` gives the legacy grid of 2.4.3 and
-    earlier. ``tau_extension=(fast, slow)`` continues the grid of ``tau_mode`` by that many decades past its
+    ``tau_extension=(0, 0.8)``); ``tau_mode="1/f", tau_extension=(0, 0)`` gives the legacy grid, the default of
+    MATLAB DRTtools. ``tau_extension=(fast, slow)`` continues the grid of ``tau_mode`` by that many decades past its
     fast and slow ends, and ``tau_grid`` replaces it by a custom grid of timescales;
     :func:`run_bayesian`, :func:`run_peak_analysis`, :func:`run_bht_consistency`, :func:`run_batch` and
     :func:`build_options` take them too. The Hilbert transform (:func:`run_bht_consistency`) keeps the legacy

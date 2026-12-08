@@ -1,4 +1,4 @@
-% User manual of pyDRTtools 2.4.6. Build it with make -C manual.
+% User manual of pyDRTtools 2.5.1. Build it with make -C manual.
 \documentclass[11pt,a4paper,parskip=half-,headings=normal]{scrartcl}
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
@@ -31,16 +31,16 @@
 \setkomafont{pagenumber}{\sffamily\small\bfseries\color{ink}}
 \clearpairofpagestyles
 \ihead{pyDRTtools User Manual}
-\ohead{Version 2.4.6}
+\ohead{Version 2.5.1}
 \ifoot*{Documentation}
 \ofoot*{\pagemark}
 \automark{section}
 \KOMAoptions{headsepline=.4pt}
 \pagestyle{scrheadings}
 \hypersetup{colorlinks=true,linkcolor=accent,citecolor=accent,urlcolor=accent,
- pdftitle={pyDRTtools User Manual - Version 2.4.6},
+ pdftitle={pyDRTtools User Manual - Version 2.5.1},
  pdfauthor={Francesco Ciucci, Ting Hei Wan, Adeleke Maradesa and Baptiste Py},
- pdfsubject={User manual for pyDRTtools 2.4.6},bookmarksnumbered=true}
+ pdfsubject={User manual for pyDRTtools 2.5.1},bookmarksnumbered=true}
 \captionsetup{font=small,labelfont={sf,bf},labelsep=period,skip=7pt}
 \captionsetup[subfigure]{font=small,labelfont=sf,labelformat=simple,labelsep=colon}
 \renewcommand{\thesubfigure}{\alph{subfigure}}
@@ -63,7 +63,7 @@
  showstringspaces=false,breaklines=true,frame=single,framesep=6pt,
  rulecolor=\color{rulecolor},aboveskip=9pt,belowskip=9pt}
 
-% Original GUI names and mathematical notation are retained.
+% GUI names and option values.
 \newcommand{\gui}[1]{\textsf{\textbf{#1}}}
 \newcommand{\opt}[1]{\texttt{#1}}
 \setlist{itemsep=2pt,topsep=4pt}
@@ -80,7 +80,7 @@
 \begin{titlepage}
 \thispagestyle{empty}\thispdfpagelabel{Cover}
 \vspace*{16mm}
-{\sffamily\bfseries\color{ink}\fontsize{34}{41}\selectfont pyDRTtools 2.4.6\par}
+{\sffamily\bfseries\color{ink}\fontsize{34}{41}\selectfont pyDRTtools 2.5.1\par}
 \vspace{8mm}
 {\sffamily\Large\color{accent}User Manual\par}
 \vspace{14mm}
@@ -148,32 +148,6 @@ Section~\ref{sec:references}). Other articles of our group are listed in
 Section~\ref{sec:references}, and the source code is at
 \url{https://github.com/ciuccislab/pyDRTtools}.
 
-\subsection*{What is new since version 0.2}
-
-Users of pyDRTtools 0.2 (the version described by the previous manual of July 2024)
-will find the following differences in the GUI:
-\begin{itemize}
-  \item The window resizes freely, runs execute in the background and can be
-  cancelled, and errors and warnings are shown in dialogs and in a \gui{Details}
-  window instead of the console.
-  \item The default selector of scripts is mGCV (0.2 used GCV); the window starts at
-  \gui{custom} with $\lambda=10^{-3}$, as DRTtools. The search scans the whole
-  $\lambda$ interval instead of starting from the
-  value in the \gui{Regularization ($\lambda$)} field. The selected $\lambda$ is shown
-  in the \gui{$\lambda$ used} field, with the method that selected it.
-  \item New options: the selector \opt{blocked-kf-1se}, the \gui{0th-order}
-  penalty, the \opt{C0 Matern} basis, the \gui{$\tau$ grid} menu, a known noise level
-  \gui{Known $\sigma_n$}, the \gui{Suggest $\lambda$ from envelope} button, and the
-  \gui{Imaginary Column} menu.
-  \item The Bayesian run samples several independent chains (4 by default) with exact
-  Hamiltonian Monte Carlo, reports convergence diagnostics (R-hat and effective
-  sample size) and can be seeded. The GUI starts at a 99\,\% credible level, as DRTtools.
-  \item The \opt{Inverse Quadric} and \opt{Cauchy} bases were removed
-  (Section~\ref{sec:discretization}), and \texttt{.mat} files are no longer read.
-  \item Every exported file is accompanied by a \texttt{.metadata.json} file that
-  records the package version and the options of the run.
-\end{itemize}
-
 \endgroup
 \clearpage
 \newgeometry{margin=14mm,headsep=5mm,footskip=8mm}
@@ -182,7 +156,7 @@ will find the following differences in the GUI:
 \noindent\begin{minipage}{\linewidth}
   \centering
   \includegraphics[width=.88\linewidth]{figures/gui_simple.png}
-  \captionof{figure}{The pyDRTtools 2.4.6 window after a Simple run of a spectrum with two
+  \captionof{figure}{The pyDRTtools 2.5.1 window after a Simple run of a spectrum with two
   ZARC elements. The options are on the left, the plot views on the right.}
   \label{fig:gui}
 \end{minipage}
@@ -194,9 +168,9 @@ will find the following differences in the GUI:
 \section{Installation}
 %=====================================================================
 
-pyDRTtools 2.4.6 supports Python 3.12 to 3.14 on Linux, macOS and Windows. It needs
+pyDRTtools 2.5.1 supports Python 3.12 to 3.14 on Linux, macOS and Windows. It needs
 NumPy, SciPy, pandas and threadpoolctl; the GUI also needs PyQt5 and Matplotlib.
-CVXOPT is no longer needed. There are three ways to install it.
+There are three ways to install it.
 
 \paragraph{With pip.}
 In a terminal (on Windows, the Anaconda Prompt or PowerShell), in the folder that
@@ -213,8 +187,8 @@ From PyPI, the package name replaces the dot:
 python -m pip install "pyDRTtools[gui]"
 \end{lstlisting}
 \end{minipage}\par
-PyPI serves the newest version that supports the installed Python; on a Python older
-than 3.12 this is version 0.2.
+PyPI serves the newest version that supports the installed Python, which need not be
+this release.
 
 \paragraph{With Conda.}
 Conda can supply the compiled dependencies, and pip then installs pyDRTtools only:
@@ -227,7 +201,7 @@ python -m pip install --no-deps pyDRTtools
 \end{minipage}\par
 
 \paragraph{Windows installer.}
-\texttt{pyDRTtools-2.4.6-Windows-x64-Setup.exe} installs the GUI as a standalone
+\texttt{pyDRTtools-2.5.1-Windows-x64-Setup.exe} installs the GUI as a standalone
 application, without Python and without administrator rights, with a Start-menu
 entry. It contains the GUI only. The installer is not code-signed, so Windows
 SmartScreen may warn when it is first opened (\gui{More info} $>$ \gui{Run anyway}).
@@ -235,12 +209,12 @@ SmartScreen may warn when it is first opened (\gui{More info} $>$ \gui{Run anywa
 \paragraph{Checking the installation and launching the GUI.}\mbox{}
 \par\noindent\begin{minipage}{\linewidth}
 \begin{lstlisting}
-python -m pyDRTtools --version    # prints 2.4.6
+python -m pyDRTtools --version    # prints 2.5.1
 python -m pyDRTtools --about      # package, Python, platform and dependency versions
 pyDRTtools                        # opens the GUI
 \end{lstlisting}
 \end{minipage}\par
-The GUI also starts with \texttt{launchGUI} (the command of 0.2), with
+The GUI also starts with \texttt{launchGUI}, with
 \texttt{python -m pyDRTtools} from a source folder, and with \texttt{!pyDRTtools}
 from a Jupyter or IPython prompt. \gui{Help $>$ About pyDRTtools} lists the versions
 of the package and its dependencies, which are useful in a bug report.
@@ -403,7 +377,7 @@ shown in Figure~\ref{fig:rbf}. The Gaussian is the default.
 
 \begin{table}[htbp]
   \centering
-  \caption{RBFs of pyDRTtools 2.4.6, with $u=\varepsilon x$ and
+  \caption{RBFs of pyDRTtools 2.5.1, with $u=\varepsilon x$ and
   $x=\ln\tau-\ln\tau_m$.}
   \label{tab:rbf}
   \begin{tabularx}{.94\linewidth}{@{}P{38mm}Y@{}}
@@ -428,10 +402,10 @@ shown in Figure~\ref{fig:rbf}. The Gaussian is the default.
   \label{fig:rbf}
 \end{figure}
 
-The \opt{Inverse Quadric} ($1/\sqrt{1+u^2}$) and \opt{Cauchy} ($1/(1+|u|)$) bases of
-DRTtools and pyDRTtools 0.2 were removed. Their tails decay so slowly that the fit
-takes the series resistance into the DRT: on a two-ZARC test spectrum both returned
-$\Rinf=0$ and a DRT about 50\,\% away from the exact one. The tails of the
+The \opt{Inverse Quadric} ($1/\sqrt{1+u^2}$) and \opt{Cauchy} ($1/(1+|u|)$) bases are
+not available. Their tails decay so slowly that the fit takes the series resistance
+into the DRT: on a two-ZARC test spectrum both would return $\Rinf=0$ and a DRT
+about 50\,\% away from the exact one. The tails of the
 \opt{Inverse Quadratic} also absorb part of $\Rinf$ (9.57 instead of 10.00\,$\Omega$
 on the example spectrum bundled with the package); read $\Rinf$ from a fit with a
 fast-decaying basis such as the Gaussian.
@@ -450,7 +424,7 @@ time scale, whatever the collocation times.
 \paragraph{$\tau$ grid.}
 The \gui{$\tau$ grid} menu sets the collocation times: \gui{$\tau$ = 1/(2$\pi$f)}
 (default), the times at which a Debye element has its $-Z''$ apex at a measured
-frequency, \gui{$\tau$ = 1/f (legacy)}, the default of pyDRTtools 2.4.3 and of
+frequency, \gui{$\tau$ = 1/f (legacy)}, the default of
 DRTtools, or \gui{Custom range}. The $1/(2\pi f)$ grid starts at
 $1/(2\pi f_\mathrm{max})$, the fastest time the data constrain; the $1/f$ grid
 stops $\log_{10}2\pi = 0.8$ decade short of it, so that a process between
@@ -476,13 +450,9 @@ $\tau=1/f$ or $\tau=1/(2\pi f)$ grid past the measured window; it is disabled wh
 \gui{Custom range} is selected. The default \texttt{0; 0.8} carries the
 $1/(2\pi f)$ grid as far toward slow times as the $1/f$ grid reaches. Choosing
 \gui{$\tau$ = 1/f (legacy)} while the field holds \texttt{0; 0.8} sets it to
-\texttt{0; 0}, the legacy grid, the grid of pyDRTtools 2.4.3 and the default grid
+\texttt{0; 0}, the legacy grid, the default grid
 of DRTtools. With the other start-up choices it gives the result of DRTtools at its
-defaults (Section~\ref{sec:drttools}). With any options it gives the numbers of 2.4.3
-with the same options, except where an automatic $\lambda$ fallback that 2.4.3 used is
-now refused because its $\lambda$ lies on the upper end of its widened grid or above
-the search interval (Section~\ref{sec:lambda}), and except that a basis too broad for
-its grid, which 2.4.3 refused, now gives a result with a warning. Choosing \gui{$\tau$ = 1/(2$\pi$f)} while it holds
+defaults (Section~\ref{sec:drttools}). Choosing \gui{$\tau$ = 1/(2$\pi$f)} while it holds
 \texttt{0; 0} sets it back. The Simple DRT, Bayesian DRT and Peak Fit runs and the
 envelope suggestion use the grid. A Hilbert Transform run keeps its own default, the
 $1/f$ grid with \texttt{0; 0}, while the two controls are as at start-up, and uses the
@@ -616,7 +586,7 @@ field is disabled and ignored. After a run, the \gui{$\lambda$ used} field of th
     \toprule
     Entry & Criterion \\
     \midrule
-    GCV & generalized cross-validation (the default of 0.2) \\
+    GCV & generalized cross-validation \\
     mGCV & modified GCV (the default of scripts), which counts each effective degree of freedom
     $\rho$ times ($\rho=1.3$ for fewer than 50 fitted values, 2 otherwise) and
     therefore smooths more than GCV \\
@@ -635,18 +605,18 @@ field is disabled and ignored. After a run, the \gui{$\lambda$ used} field of th
 \end{table}
 
 The search covers $10^{-8}\le\lambda\le10^{2}$ on a logarithmic grid of 201 points
-and then refines every local minimum, so it no longer depends on a starting value.
+and then refines every local minimum, so it does not depend on a starting value.
 Figure~\ref{fig:lambda} shows three of the scores for the example spectrum. A
 $\lambda$ on an end of the interval means that the criterion has no interior minimum;
 the run then warns, and the \gui{$\lambda$ used} field adds \emph{boundary}. GCV,
 mGCV, rGCV and kf select the lower end when the fit keeps improving toward the noise:
 on noise-free spectra, and on measured spectra with an end the model does not
 describe (on the legacy grid, all three bundled measured spectra). On the default grid
-mGCV selects an interior $\lambda$ for them; as a stopgap, a GCV, mGCV or rGCV run (not kf)
+mGCV selects an interior $\lambda$ for them; a GCV, mGCV or rGCV run (not kf)
 on the default grid, or on any other extension of $\tau = 1/(2\pi f)$, then selects once more on the
 legacy grid $\tau = 1/f$, and when that selection lies
-on the lower end it is treated as one, so that these spectra fall back where version
-2.4.3 fell back, to the \opt{blocked-kf-1se} $\lambda$ of the grid of the run (about
+on the lower end it is treated as one, so that these spectra fall back where a run
+on the legacy grid falls back, to the \opt{blocked-kf-1se} $\lambda$ of the grid of the run (about
 10\,s of blocked validation; \code{fallback_on_boundary=False} in
 the API switches it off). The run then falls back to
 \opt{blocked-kf-1se} only if that $\lambda$ is larger and lies inside the search
@@ -1367,9 +1337,7 @@ bht = run_bht_consistency("2ZARC3.csv")
 print(bht.scores["s_JSD_re"], bht.scores["s_JSD_im"])
 \end{lstlisting}
 \end{minipage}\par
-The module \texttt{pyDRTtools.runs} of 0.2 scripts, with \texttt{simple\_run},
-\texttt{Bayesian\_run}, \texttt{BHT\_run} and \texttt{peak\_analysis}, was removed in
-2.4; \texttt{docs/migration.md} gives the replacement of each function. Several
+Several
 spectra are processed at once from the command line:
 \par\noindent\begin{minipage}{\linewidth}
 \begin{lstlisting}
@@ -1397,9 +1365,9 @@ two tools share and where they differ by design. Option names are those of
 pyDRTtools, with the DRTtools name in parentheses where it differs. The numbers are
 for \texttt{tutorial/data/measured/data\_1.csv}, Gaussian basis, FWHM coefficient
 0.5, $\tau=1/f$ (\code{tau_mode="1/f"}, \code{tau_extension=(0, 0)}) and
-$\lambda=10^{-3}$ unless stated otherwise. The two programs no longer start on the
-same grid: pyDRTtools collocates by default on $1/(2\pi f)$ continued by 0.8 decade
-toward slow times, DRTtools 2.1.3 on \code{'reciprocal_frequency'}, $1/f$. To make
+$\lambda=10^{-3}$ unless stated otherwise. The two programs start on
+different grids: pyDRTtools collocates by default on $1/(2\pi f)$ continued by 0.8 decade
+toward slow times, DRTtools on \code{'reciprocal_frequency'}, $1/f$. To make
 them agree, choose \gui{$\tau$ = 1/f (legacy)} with the extension \texttt{0; 0}
 (\code{tau_mode="1/f", tau_extension=(0, 0)} in a script).
 
@@ -1618,30 +1586,6 @@ design.
   \item \textbf{MAT files.} Only DRTtools reads \texttt{.mat} files; pyDRTtools reads
   \texttt{.csv} and \texttt{.txt}.
 \end{itemize}
-
-%=====================================================================
-\section{Notes for Users of Version 0.2}
-%=====================================================================
-
-Results of 2.4.6 can differ from those of 0.2. Besides the new default selector
-(mGCV instead of GCV, use \gui{GCV} to compare), the main reasons are defects of 0.2
-that were fixed:
-\begin{itemize}
-  \item 0.2 started the $\lambda$ search at the value of the
-  \gui{Regularization ($\lambda$)} field and often stopped there; 2.4.6 searches the
-  whole interval. To reproduce a 0.2 result, enter its $\lambda$ with \gui{custom}.
-  \item Files with ascending frequencies gave a wrong penalty matrix in 0.2; the row
-  order no longer matters.
-  \item The ridge problem is solved exactly; the interior-point solution of 0.2 could
-  differ by a few per cent of the DRT maximum.
-  \item The penalty matrices of \opt{C4 Matern} and \opt{C6 Matern} were 9 and 225
-  times too large in 0.2: multiply a 0.2 $\lambda$ by these factors to compare.
-  \item 0.2 credible bands were two to three times too wide; the band is now the
-  quantile of the sampled DRT at each $\tau$.
-  \item The BHT of 0.2 does not run with current SciPy; 2.4.6 fits it reproducibly
-  from five starting points.
-\end{itemize}
-The file \texttt{docs/migration.md} of the source lists every difference.
 
 %=====================================================================
 \FloatBarrier

@@ -1,6 +1,6 @@
 """Orthant rejection sampler: analytic truncated-Gaussian moments, seeding, the auto pilot and the HMC fallback.
 
-The analytic checks follow MATLAB DRTtools 2.1.3 ``tests/test_bayesian_rejection.m``.
+The analytic checks follow MATLAB DRTtools ``tests/test_bayesian_rejection.m``.
 """
 
 import math
@@ -222,9 +222,9 @@ def test_a_forced_rejection_run_without_an_envelope_names_the_other_samplers(mon
 
 @pytest.mark.slow
 def test_the_sharp_single_rc_samples_at_lambda_1e_3_in_seconds():
-    """Reviewer dataset A at lambda = 1e-3, where HMC stops after 100 trajectories (most at the reflection cap):
+    """Dataset A at lambda = 1e-3, where HMC stops after 100 trajectories (most at the reflection cap):
     the default sampler takes the rejection envelope, 4 x 5000 draws in about 10 s with the ridge fit and the bands
-    (MATLAB DRTtools 2.1.3: R-hat <= 1.001, ESS about 9000, 2 s)."""
+    (MATLAB DRTtools: R-hat <= 1.001, ESS about 9000, 2 s)."""
     result = _sharp(1e-3, NMC_sample=5000, seed=0)
     d = result.diagnostics
     assert d["sampler"] == "rejection" and d["draws_per_chain"] == 2500 and d["n_chains"] == 4

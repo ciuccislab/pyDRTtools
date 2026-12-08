@@ -853,7 +853,7 @@ def test_a_frequency_in_another_unit_than_hz_is_refused_with_the_hint(tmp_path, 
         ("freq [Hz]", "Z' [V]", "Z'' [Hz]"),
         ("freq", "Z' (MOhm)", "Z'' (mOhm)"),
         ("freq / Hz", "Zreal [Ohm cm^2]", "Zimag [Ohm]"),
-        # A prefixed suffix is read as a unit: 2.4.1 refused z_im_mohm as no imaginary column at all.
+        # A prefixed suffix is read as a unit: z_im_mohm is an imaginary column in mOhm.
         ("freq_Hz", "z_re_ohm", "z_im_mohm"),
         ("freq_Hz", "z_re_kOhm", "z_im_MOhm"),
     ],
@@ -887,8 +887,8 @@ def test_impedance_columns_in_different_or_no_impedance_units_are_refused(tmp_pa
     ],
 )
 def test_the_mixed_unit_message_converts_with_the_units_of_the_file(tmp_path, headers, advice):
-    """The message builds its example from the two units of the header: removing the units only, as 2.4.3 proposed,
-    read Z' of 'Zreal (mOhm)', 'Zimag (Ohm)' 1000 times too large (verification report of 2.4.3)."""
+    """The message builds its example from the two units of the header: removing the units only would read Z' of
+    'Zreal (mOhm)', 'Zimag (Ohm)' 1000 times too large."""
     with pytest.raises(EISInputError) as exc_info:
         api.load_eis_file(_measured_csv(tmp_path / "data.csv", headers))
 
@@ -917,8 +917,7 @@ def test_the_mixed_unit_message_converts_with_the_units_of_the_file(tmp_path, he
     ],
 )
 def test_impedance_columns_in_one_unit_load_in_ohm(tmp_path, headers, factor, unit, source):
-    """A prefixed unit is converted to Ohm (an area-specific one keeps its area); 2.4.1 kept the values as written
-    and labelled them Ohm."""
+    """A prefixed unit is converted to Ohm (an area-specific one keeps its area), and the source unit is recorded."""
     sign = "negative" if headers[2].startswith("-") else "signed"
     entry = api.load_eis_file(_measured_csv(tmp_path / "data.csv", headers, sign))
 
@@ -952,8 +951,8 @@ def test_impedance_columns_in_one_unit_load_in_ohm(tmp_path, headers, factor, un
     ],
 )
 def test_a_unit_on_one_column_that_converts_both_warns(tmp_path, headers, factor, unit, source, said):
-    """A unit on one column only is taken for both, as documented; 2.4.5 converted Z' of 'Zreal (mOhm)', 'Zimag'
-    and Z'' with it without a word (assessment of 2.4.6, item 3)."""
+    """A unit on one column only is taken for both, as documented, and the conversion of the unlabelled column
+    is announced with a warning."""
     path = _measured_csv(tmp_path / "data.csv", headers)
     with pytest.warns(UserWarning, match="unit of impedance on the") as shown:
         entry = api.load_eis_file(path)
@@ -1268,7 +1267,7 @@ def test_load_eis_file_wraps_failures_as_eis_input_error(tmp_path):
 
 
 def test_a_leading_tilde_is_the_home_folder_of_inputs_and_exports(tmp_path, monkeypatch):
-    # "~/data.csv" used to be a folder named "~" below the working directory: the file was not found.
+    # "~/data.csv" is the home folder, not a folder named "~" below the working directory.
     for variable in ("HOME", "USERPROFILE"):
         monkeypatch.setenv(variable, str(tmp_path))
     _write(tmp_path / "data.csv", _rows())

@@ -126,8 +126,8 @@ def fine_tau_grid(tau, density=DEFAULT_OUTPUT_TAU_DENSITY, *, rbf_type=None, eps
     (see :func:`_rbf_display_pad`) half a decade out widens the range on both sides until it has, by at most
     3 decades per side; the number of points then grows with the span so the log spacing does not coarsen.
     A basis narrower than the grid spacing (a large ``coeff``) also adds points until each FWHM holds at least
-    ``MIN_POINTS_PER_FWHM`` of them, up to ``MAX_OUTPUT_TAU_POINTS`` with a warning; 2.4.1 kept ``density``
-    points per frequency, which stepped over such bases and lost half of the DRT area at ``coeff=20``.
+    ``MIN_POINTS_PER_FWHM`` of them, up to ``MAX_OUTPUT_TAU_POINTS`` with a warning; ``density`` points per
+    frequency alone would step over such bases and lose half of the DRT area at ``coeff=20``.
     """
     pad = FINE_TAU_BASE_PAD_DECADES
     narrow = rbf_type is not None and rbf_type != "PWL" and epsilon is not None and epsilon > 0
@@ -293,8 +293,8 @@ class EIS_object:
         CSV files with recognized headers are read by column name, including
         common pandas exports that include a leading unnamed index column.
         Multiple headers matching the same required column are rejected.
-        Headerless numeric files keep the legacy positional interpretation of
-        the first three columns as freq, Z', Z''. Comma and semicolon are both
+        Headerless numeric files are read by position: the first three
+        columns are freq, Z', Z''. Comma and semicolon are both
         accepted as separators, and a semicolon file may use decimal commas.
         TXT files may have one fully textual header
         before their measurements, split at tabs if it has any, else at spaces:

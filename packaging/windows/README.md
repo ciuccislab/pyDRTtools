@@ -37,9 +37,9 @@ script on a version tag or by hand and keeps the installer as an artifact.
   and a peak analysis, so a SciPy module PyInstaller missed fails the build. A
   build without `freeze_support()` would open a new copy of the application for
   each chain process instead.
-- The installer keeps the AppId of the 2.2.10 installer, so it replaces an
-  earlier installation, and deletes the old `_internal` folder first.
-- `VersionInfoVersion` needs a numeric version such as `2.4.6`; a version like
-  `2.4.6.dev0` stops the Inno Setup step.
+- The installer has a fixed AppId, so it replaces an existing installation,
+  and deletes the `_internal` folder of that installation first.
+- `VersionInfoVersion` needs a numeric version such as `2.5.1`; a version like
+  `2.5.1.dev0` stops the Inno Setup step.
 - The executable and the installer are not code-signed, so Windows SmartScreen
   warns when they are first opened (More info > Run anyway).

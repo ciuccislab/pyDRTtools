@@ -106,12 +106,11 @@ metadata records under `impedance_unit` (`<table>.metadata.json`, or, for
 `drt.csv`, `eis_fit.csv` and `drt_peaks.csv` of a batch item, the
 `metadata.json` of its folder; a `metadata.json` beside any other table is
 not read), as in `Zreal (Ohm cm^2)` and `Zimag (Ohm cm^2)`. The other
-columns are then ignored. The verification report of 2.4.3 found that
-both tools read such a file, with the header
+columns are then ignored. Both tools read such a file, with the header
 `freq (Hz), Zreal (Ohm cm^2), Zimag (Ohm cm^2)`, with every value and its
-unit. The fit export of MATLAB DRTtools 2.1.3 (`#` comment lines, then the
+unit. The fit export of MATLAB DRTtools (`#` comment lines, then the
 header `observation_frequency_hz, mu_Z_re_ohm, mu_Z_im_ohm, …`) is refused
-the same way, with the same renaming advice; as 2.1.3 writes `_ohm` in
+the same way, with the same renaming advice; as DRTtools writes `_ohm` in
 these names even for Ω cm² data, the message takes the unit from its
 `# impedance_unit:` comment.
 
@@ -119,10 +118,9 @@ Invalid data raise `EISInputError`; the rules are on [Input checks](methods/pret
 
 ## The GUI
 
-Start the GUI with `pyDRTtools`, or with `launchGUI`, the alias kept for 0.2
-users. `python -m pyDRTtools` also starts it from a source checkout, and
+Start the GUI with `pyDRTtools`, or with its alias `launchGUI`. `python -m pyDRTtools` also starts it from a source checkout, and
 `!pyDRTtools` from a Jupyter notebook. The window title gives the version,
-for example `pyDRTtools 2.4.6`.
+for example `pyDRTtools 2.5.1`.
 
 1. **Import.** Choose the **Imaginary Column** (see
    [Input files](#input-files)), then click **Import** in the **Data File**
@@ -166,7 +164,7 @@ for example `pyDRTtools 2.4.6`.
    - **Parameter Selection Method**: the λ selector, or `custom` to use the
      **Regularization (λ)** field, see [Lambda selection](methods/lambda-selection.md).
      The GUI starts at `custom` with λ = 1e-3 (`RidgeOptions.reg_param`), as
-     MATLAB DRTtools and pyDRTtools 0.2 did, rather than at the mGCV default
+     MATLAB DRTtools does, rather than at the mGCV default
      of the API: an automatic selector can end on its search interval
      instead of at an interior optimum. Importing a spectrum over another
      resets a λ applied from an envelope suggestion to this default; a
@@ -176,7 +174,7 @@ for example `pyDRTtools 2.4.6`.
    - **τ grid**: the collocation times of the basis functions,
      `τ = 1/(2πf)`, the default, the characteristic relaxation times, where a
      Debye element with time τ has its `-Z''` apex at `f`, `τ = 1/f (legacy)`,
-     the default before 2.4.4 and of MATLAB DRTtools (`tau_mode="1/(2pi f)"`
+     the default of MATLAB DRTtools (`tau_mode="1/(2pi f)"`
      or `"1/f"`), or `Custom range`. Simple
      DRT, Bayesian DRT and Peak Fit runs and the envelope scan use it. A
      Hilbert Transform run uses its own default, `τ = 1/f` with the extension
@@ -184,7 +182,7 @@ for example `pyDRTtools 2.4.6`.
      the grid shown once **τ grid** has been changed or another extension
      entered (an extension that reads `0; 0.8` again, typed or restored by an
      import, is the start-up state again); its run details name the grid it
-     used. BHT keeps `1/f` because on `1/(2πf)` it scores Kramers-Kronig
+     used. BHT uses `1/f` because on `1/(2πf)` it scores Kramers-Kronig
      consistency much less sharply ([BHT](methods/bht.md#collocation-grid)). See
      [Basis collocation grid](methods/tau-convention.md#basis-collocation-grid-tau_mode);
    - **min / s**, **max / s** and **pts / decade**: the grid of `Custom
@@ -256,7 +254,7 @@ for example `pyDRTtools 2.4.6`.
      lower end and blocked validation finds a larger λ inside the search
      interval, the run uses that λ instead and the field reads, for example, `0.0003981 (blocked-kf-1se)`
      (mGCV on `data_1.csv`, which on the default grid falls back through the
-     [legacy-grid test](methods/lambda-selection.md#the-legacy-grid-test-of-the-default-grid-a-stopgap)),
+     [legacy-grid test](methods/lambda-selection.md#the-legacy-grid-test-of-the-default-grid)),
      with the fallback reason in its tooltip; Simple DRT, Bayesian DRT and
      Peak Fit runs alike (`fallback_on_boundary="auto"`, see
      [Lower-end fallback](methods/lambda-selection.md#lower-end-fallback)).
@@ -417,9 +415,9 @@ decades by which that grid continues past its fast and slow ends (default
 faster relaxation times to the default grid, past `1/(2 pi f_max)`, where
 they trade against `R_inf`, and
 `run_simple(path, tau_mode="1/f", tau_extension=(0, 0))` runs on the legacy
-grid `1/f` of 2.4.3 and MATLAB DRTtools
+grid `1/f` of MATLAB DRTtools
 ([The default collocation grid](methods/tau-convention.md#the-default-collocation-grid)).
-`run_bht_consistency` takes the same options but keeps the legacy grid `1/f`
+`run_bht_consistency` takes the same options but uses the legacy grid `1/f`
 as its default, on which it scores Kramers-Kronig consistency more sharply
 ([BHT](methods/bht.md#collocation-grid)).
 With an extension the result has more relaxation times than frequencies
@@ -443,9 +441,9 @@ about 9 s; see [Lower-end fallback](methods/lambda-selection.md#lower-end-fallba
 On the default grid, and on every other `tau_extension` of `tau = 1/(2 pi f)`, `"auto"` also asks `blocked-kf-1se` when a `GCV`, `mGCV`
 or `rGCV` selection (not `kf`) is inside the interval but the same selector
 selects the lower end on the legacy grid `1/f`, as mGCV does on `data_1.csv`, `LIB_data.txt` and `LIB_data_2.txt`
-(4.0e-4, 1e-3 and 1e-5 instead of 1.8e-7, 2.2e-6 and 3.3e-7): a stopgap that
-falls back where 2.4.3 fell back (to the `blocked-kf-1se` λ of the grid of the run), at about 10 s of blocked validation when it
-fires; `False` switches it off ([The legacy-grid test](methods/lambda-selection.md#the-legacy-grid-test-of-the-default-grid-a-stopgap)).
+(4.0e-4, 1e-3 and 1e-5 instead of 1.8e-7, 2.2e-6 and 3.3e-7): it
+falls back where a run on the legacy grid falls back (to the `blocked-kf-1se` λ of the grid of the run), at about 10 s of blocked validation when it
+fires; `False` switches it off ([The legacy-grid test](methods/lambda-selection.md#the-legacy-grid-test-of-the-default-grid)).
 
 Options are validated when the object is built; an invalid value raises
 `OptionError` with the reason. A run result has read-only arrays, its
@@ -675,12 +673,12 @@ The numbers are for `tutorial/data/measured/data_1.csv`, Gaussian basis, FWHM
 coefficient 0.5, τ = 1/f (`tau_mode="1/f", tau_extension=(0, 0)` in
 pyDRTtools) and λ = 1e-3 unless stated otherwise.
 
-The two programs no longer start on the same grid. Since 2.4.4 the Simple,
+The two programs start on different grids. The Simple,
 Bayesian and peak runs of pyDRTtools collocate by default on
-`tau = 1/(2 pi f)` continued 0.8 decade toward slow times (its BHT stays on
+`tau = 1/(2 pi f)` continued 0.8 decade toward slow times (its BHT uses
 `tau = 1/f`) ([The default collocation
 grid](methods/tau-convention.md#the-default-collocation-grid)); MATLAB
-DRTtools 2.1.3 defaults to `'reciprocal_frequency'`, `tau = 1/f`. To make
+DRTtools defaults to `'reciprocal_frequency'`, `tau = 1/f`. To make
 them agree, give pyDRTtools the legacy grid, `tau_mode="1/f",
 tau_extension=(0, 0)` (**τ = 1/f (legacy)** with the extension `0; 0` in the
 GUI, `--tau-mode '1/f' --tau-extension 0 0` in `pyDRTtools batch`). DRTtools
@@ -830,8 +828,7 @@ has its own end points and spacing.
   and `.txt`.
 - **Exported tables.** pyDRTtools refuses its own DRT and EIS fit exports
   with a message that names the table and says what to import instead
-  ([Input files](#input-files)). DRTtools 2.1.3 reads the fitted spectrum
+  ([Input files](#input-files)). DRTtools reads the fitted spectrum
   of a pyDRTtools EIS fit export, and reads the first three columns of a
   pyDRTtools DRT export (`L`, `R`, `tau`) as frequency, `Z'` and `Z''`,
-  which its checks then refuse for their repeated frequency (verification
-  report of 2.4.3).
+  which its checks then refuse for their repeated frequency.

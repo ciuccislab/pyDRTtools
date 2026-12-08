@@ -739,8 +739,8 @@ def _single_rc():
 
 @pytest.mark.parametrize("density", [3, 10, 50])
 def test_the_returned_drt_of_a_narrow_basis_does_not_depend_on_the_output_density(density):
-    """coeff=20 makes the Gaussian 1/20 of the grid spacing wide; 2.4.1 sampled it with 10 points per frequency
-    and returned 23.3 of the 50.08 Ohm area."""
+    """coeff=20 makes the Gaussian 1/20 of the grid spacing wide; at 10 points per frequency it would be
+    undersampled (23.3 of the 50.08 Ohm area), so the output grid resolves each FWHM."""
     result = api.run_simple(
         _single_rc(),
         rbf_type="Gaussian",

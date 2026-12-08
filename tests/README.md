@@ -15,33 +15,33 @@ Every test checks behaviour: numbers, user-visible outputs, or raised errors.
   solves, agree to that budget, not bit for bit: Intel MKL can give other
   last bits for the same input even with `MKL_CBWR=AUTO`. A decision taken
   from such results (a selected λ) must agree exactly.
-- **Time limits** guard against the return of a slow code path, not against
+- **Time limits** guard against a slow code path, not against
   the speed of one machine. A timed call is compared with a reference timed
   in the same loop (shortest of three timings each), such as the same run on
   the default grid or at a fixed λ; the comment next to the limit names the
-  slow path and how slow it was.
+  slow path and how slow it is.
 
 ## Layout
 
 | file | covers |
 | --- | --- |
 | `test_golden.py` | `scripts/golden.py --check` on a subset (`verify.sh` checks every dataset). In the environment named by `recorded_on` in `golden/index.json` (platform, CPU, Python, NumPy with its BLAS, SciPy) the check applies the recorded tolerance classes; in any other it compares fields, shapes and non-float values of every case, holds the fixed-lambda (`cv_type="custom"`) results to the smaller of their roundoff budget and `1e-8` of the largest magnitude of each golden field (the budget alone reaches percents where the condition number is 1e10; machines differ by 1e-11), requires the golden λ of a Simple case whose λ a score selected to be a minimum of that score here as well (within `1e-6` of the score) and only reports the other floats (`--strict` and `--cross-machine` force either mode). The tests of the script's own modes (recording environment, cross-machine, the two flags, a partial update) run its checks on stamped copies of the example goldens and are slow |
-| `test_legacy_equivalence.py` | verbatim legacy GCV-family selector; legacy HMC credible band (slow) |
+| `test_legacy_equivalence.py` | a verbatim reference GCV-family selector; a reference HMC credible band (slow) |
 | `test_recovery.py` | analytic 1ZARC/2ZARC DRTs for every basis and penalty order |
 | `test_boundary20.py` | the 20 RC spectra of the Boundary20 study (`boundary20.py`, `fixtures/boundary20/`): how the study's own rule scores a target (`study_status`: recovered, displaced, multiple, unresolved; `catchment_area`), which targets near and past the fast end of the grid each grid recovers, which fits the fast end level (`edge_level`) flags, which the grid comparison (`grid_sensitivity`) warns about, what a fast end at `1/(2 pi f_max)` says instead of an extension, and which peaks move with lambda (`lambda_sensitivity`), and the report script `scripts/boundary20.py` on three cases; every run passes its grid explicitly (`LEGACY_GRID` for `1/f`, not extended), except those of the default grid (its recovery counts and its fast end at the band limit), which pass none |
 | `test_basis_and_quadrature.py`, `test_ridge.py`, `test_linalg.py`, `test_lambda_selection.py` | numerics core and lambda selection |
 | `test_hmc.py`, `test_mcmc_diagnostics.py`, `test_bayesian.py` | HMC sampler, diagnostics, Bayesian runner |
-| `test_gibbs.py` | `gibbs.py`, the coordinate Gibbs reference sampler of `test_legacy_equivalence.py` (removed from the package in 2.4) |
+| `test_gibbs.py` | `gibbs.py`, the coordinate Gibbs reference sampler of `test_legacy_equivalence.py` |
 | `test_bht.py`, `test_peaks.py`, `test_pretreatment.py` | BHT, peak analysis, pretreatment |
 | `test_api.py`, `test_input_validation.py`, `test_batch_cli.py`, `test_progress_cancel.py` | public API, input checks, exports/batch/CLI, progress |
 | `test_gui.py`, `test_properties.py`, `test_import.py` | GUI and plots, Hypothesis invariants, headless import |
 | `test_tutorial.py` | the code cells of the tutorial notebook, parsed and partly run without the notebook: the quarters its progress callback prints, the selectors of its λ comparison, its opt-in figure writing, its peak table (`scripts/doc_examples.py` runs the whole notebook) |
 | `test_windows.py` | exports over a table or sidecar another program holds open (runs on Windows only) |
 
-The default collocation grid is `tau_mode="1/(2pi f)"` with `tau_extension=(0, 0.8)` since 2.4.4. A test whose
+The default collocation grid is `tau_mode="1/(2pi f)"` with `tau_extension=(0, 0.8)`. A test whose
 numbers, shapes or warnings belong to the legacy grid `1/f` passes `pyDRTtools.options.LEGACY_GRID` (or the equal
 `LEGACY_GRID` of `boundary20.py`) to its runs, and one about the unextended `1/(2pi f)` grid passes
-`tau_extension=(0, 0)` as well; a test without grid options tests the default grid. BHT keeps the legacy grid as its
+`tau_extension=(0, 0)` as well; a test without grid options tests the default grid. BHT uses the legacy grid as its
 default (`BHTOptions`), so a BHT test without grid options tests `1/f`, and one about the `1/(2pi f)` grid names it.
 
 Shared helpers and fixtures live in `conftest.py`; the Boundary20 spectra, their

@@ -634,7 +634,7 @@ def assemble_M_0(tau_vec: np.ndarray, epsilon: float | None = None, rbf_type: RB
     """Assemble the L2 Gram matrix ``int gamma(u)**2 du`` over ``u = ln(tau)`` (inner products of the bases).
 
     For PWL it is the exact mass matrix of the hat interpolant. Called with ``tau_vec`` alone (no ``epsilon`` and
-    no ``rbf_type``) it returns the coefficient identity, the ``"coefficient identity"`` penalty of 2.3.9 and older.
+    no ``rbf_type``) it returns the coefficient identity, the ``"coefficient identity"`` penalty.
     """
     if epsilon is None and rbf_type is None:
         return np.eye(_as_positive_finite_vector("tau_vec", tau_vec).size, dtype=float)

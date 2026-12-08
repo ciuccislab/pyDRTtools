@@ -1,4 +1,4 @@
-"""The Boundary20 spectra: what the collocation grid recovers today, near and past its fast end.
+"""The Boundary20 spectra: what the collocation grid recovers near and past its fast end.
 
 Every run passes its grid explicitly, so that each test means the same whatever the default grid, except those
 of the default grid itself, which pass none.
@@ -391,7 +391,7 @@ def test_the_default_grid_flags_a_fast_end_at_the_band_limit_without_an_extensio
 @pytest.mark.parametrize("case_id", ["C06", "C07", "C08", "C09", "C14", "C15", "C16", "C17"])
 def test_the_extension_to_the_band_limit_leaves_no_fast_suggestion(case_id):
     # On 1/f extended by 0.8 decades these targets lie 0.2 decades from the new first node, 1.58 us, and their fast
-    # end is flagged again (C14 by the comparison alone); they were suggested (1.8, 0).
+    # end is flagged again (C14 by the comparison alone), but no further fast extension is suggested.
     entry = boundary20_spectrum(case_id)
     with expected_warnings(allowed=(EDGE_PEAK_AT_LIMIT, FAST_LEVEL_AT_LIMIT, FAST_MASS, R_INF_SPREAD)):
         result = api.run_simple(entry, **STUDY_OPTIONS, **GUI_DEFAULT, tau_mode="1/f", tau_extension=(0.8, 0.0))
@@ -755,7 +755,7 @@ def test_a_fallback_beside_an_unflagged_fast_end_adds_nothing():
 
 def test_a_fallback_beside_a_fast_end_at_the_band_limit_adds_nothing():
     # C06 under mGCV on the default grid: the lower end falls back and the edge peak flags the final fit, but the grid
-    # reaches 1/(2 pi f_max) already, so there is no longer grid to select lambda on.
+    # reaches 1/(2 pi f_max) already, so there is no further-reaching grid to select lambda on.
     entry = boundary20_spectrum("C06")
     with expected_warnings(EDGE_PEAK_AT_LIMIT, allowed=(LOWER_END, R_INF_SPREAD)):
         result = api.run_simple(entry, **STUDY_OPTIONS, **MGCV)
@@ -767,7 +767,7 @@ def test_a_fallback_beside_a_fast_end_at_the_band_limit_adds_nothing():
 
 # peak stability over lambda (grid_diagnostics.lambda_sensitivity) at lambda = 1e-3
 
-# The default grid of a later step, 1/(2 pi f) extended by 0.8 decades on the slow side.
+# The default grid, 1/(2 pi f) extended by 0.8 decades on the slow side.
 ANGULAR_EXTENDED = dict(tau_mode="1/(2pi f)", tau_extension=(0.0, 0.8))
 
 
@@ -873,7 +873,7 @@ def test_the_report_script_writes_one_row_per_fit_and_counts_the_gap_cases(tmp_p
         assert (row["edge_peak"], row["grid_level"], row["noted"]) == ("False", "", "False")
         assert float(row["grid_moved_fraction_fast"]) == 0.0
         assert (row["unstable_peaks"], row["n_warnings"], row["n_notes"]) == ("0", "0", "0")
-    # The reviewer's relative impedance error of C01 at lambda 1e-3 on the legacy grid. A fixed-lambda solve differs
+    # The reference relative impedance error of C01 at lambda 1e-3 on the legacy grid. A fixed-lambda solve differs
     # between machines by about 1e-11 of the impedance; over a residual of 0.7 % of it that is 1.5e-9 relative.
     assert float(rows[0]["relative_Z_error_percent"]) == pytest.approx(0.6824094078370376, rel=1e-8)
     legacy = rows[4]  # C10 on the legacy grid: missed, and flagged by the grid comparison alone

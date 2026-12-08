@@ -81,10 +81,10 @@ def _matrices(entry, tau, options):
     M_temp = rbf_kernels.assemble_regularization_M(tau_s, epsilon, rbf_type, options.der_used)
     return {
         "epsilon": epsilon,
-        # Leading resistance column in A_re and inductance column in A_im. Every BHT run fits L_0, as the 2020 method
-        # did: without it, the imaginary branch fits an inductive tail with a negative DRT at short tau, whose Hilbert
-        # transform shifts the predicted real part by ohms. With the flat prior L_0 is projected out, so fitting it on
-        # a spectrum without inductance costs one degree of freedom and returns L_0 close to 0.
+        # Leading resistance column in A_re and inductance column in A_im. Every BHT run fits L_0, as the published
+        # 2020 method does: without it, the imaginary branch fits an inductive tail with a negative DRT at short tau,
+        # whose Hilbert transform shifts the predicted real part by ohms. With the flat prior L_0 is projected out, so
+        # fitting it on a spectrum without inductance costs one degree of freedom and returns L_0 close to 0.
         "A_re": np.column_stack((np.ones(entry.freq.size), A_H_re)),
         "A_im": np.column_stack((2 * np.pi * entry.freq, A_H_im)),
         "A_H_re": A_H_re,

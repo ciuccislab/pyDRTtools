@@ -181,7 +181,7 @@ def _fixed_lambda_record(change, budget):
 
 def test_cross_machine_check_caps_the_fixed_lambda_budget_at_1e_8_of_the_field():
     reference = golden._record(gamma=np.array([1.0, 2.0, 4.0]), R=10.0)
-    # A budget of 0.5 would admit 5 % of R and 12 % of the gamma peak: 1e-6 relative is now a mismatch of both.
+    # A budget of 0.5 would admit 5 % of R and 12 % of the gamma peak: under the cap, 1e-6 relative fails both.
     problems, _ = golden.compare_cross_machine(reference, _fixed_lambda_record(1e-6, budget=0.5))
     assert [rule for rule, _ in problems] == [golden.BUDGET_RULE] * 2
     assert problems[0][1].startswith("gamma: max |diff|=4.000e-06 (1.00e+02x the tolerance")
@@ -275,7 +275,7 @@ def test_measured_spectrum_reproduces_the_bayesian_goldens():
 
 
 def test_goldens_are_written_with_lf_and_the_index_with_posix_paths(tmp_path):
-    """Recorded on Windows, the goldens of 2.4.3 came out with CRLF and backslash paths; they must not depend on the OS."""
+    """The goldens are written with LF line ends and the index with POSIX paths, whatever the OS that records them."""
     case = {"class": "exact", "options": {}, "values": {"x": np.arange(3.0), "flag": "a"}}
     golden.save("probe", {"simple|probe": case}, tmp_path)
     assert b"\r\n" not in (tmp_path / "probe.json").read_bytes()

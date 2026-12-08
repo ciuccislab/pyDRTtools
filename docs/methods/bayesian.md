@@ -43,7 +43,7 @@ print(result.diagnostics["rhat_max"], result.diagnostics["ess_bulk_min"])
 ## Samplers
 
 `sampler` chooses how the truncated posterior is drawn: `"rejection"`,
-`"hmc"`, or `"auto"` (the default), as in MATLAB DRTtools 2.1.3.
+`"hmc"`, or `"auto"` (the default), as in MATLAB DRTtools.
 
 **Orthant rejection.** In units of `1/sqrt(P_ii)`, the coefficients that are
 positive at the MAP (above `1e-8` times its largest one) form a Gaussian block
@@ -72,7 +72,7 @@ the fit only, and a run that falls back to HMC draws exactly what
 envelope works when few coefficients of the Gaussian block are likely to be
 negative, as on sharp spectra whose MAP lies on many walls, where HMC
 struggles most; on the bundled example and `LIB_data.txt` the pilot accepts
-none of 256 and HMC runs, with the draws of earlier versions.
+none of 256 and HMC runs.
 
 ## Sampler
 
@@ -80,7 +80,7 @@ The HMC sampler is exact Hamiltonian Monte Carlo for truncated Gaussians (Pakman
 and Paninski, 2014). Each draw follows the exact trajectory for
 `trajectory_time` (default π/2) and reflects off the `gamma >= 0` walls. A
 trajectory that needs more than `max_bounces_per_trajectory` reflections
-(default 10 000; 5000 in 2.4.1), or that roundoff carries through a wall,
+(default 10 000), or that roundoff carries through a wall,
 is rejected and the chain stays where it is, which is a valid Metropolis step;
 no sample is negative. `diagnostics["self_transition_fraction"]` is the share
 of rejected trajectories, `diagnostics["capped_fraction"]` the share rejected
@@ -97,7 +97,7 @@ Gaussian best: on the bundled example, drawn times gave a bulk ESS of 140–260
 instead of about 1100 for 4 × 750 draws, and R-hat above 1.01. `"auto"`
 therefore keeps the fixed time until a warmup trajectory reaches the
 reflection cap and draws it from then on; `True` always draws it (as MATLAB
-DRTtools 2.1.3 does), `False` never. `diagnostics["random_trajectory_time"]`
+DRTtools does), `False` never. `diagnostics["random_trajectory_time"]`
 says, per chain, whether the retained draws drew their time.
 
 The trajectory time adapts during warmup only. In the first `burn_in` draws,
@@ -112,26 +112,22 @@ the MAP coefficients raised by 0.1 of their unconstrained marginal standard
 deviation, the others a further `|N(0, 1)|` times that deviation higher, so
 that chains that do not mix end in different places and R-hat shows it. The
 deviation is bounded by the largest MAP coefficient, because past the measured
-timescales it can be a hundred times the DRT. In 2.4.1 every chain started
-at the MAP floored at `1e-10 * max(x)`, on the walls of most coefficients,
-where trajectories reflect the most.
+timescales it can be a hundred times the DRT. A start at the MAP floored at
+`1e-10 * max(x)` would lie on the walls of most coefficients, where
+trajectories reflect the most.
 
 Every chain is checked after its first 100 trajectories (all of them in a
 shorter chain): when more than half reached the reflection cap, or fewer than
 5 in 100 moved the chain, the run stops with a `SolverError` that names λ and
 the basis. Such a chain would hardly mix, at the full cost of the cap for most
-draws; on the reviewer's sharp single RC at λ = 1e-3, 2.4.1 ran 4 × 750 such
-draws and returned R-hat 2.56 and a bulk ESS of 5.
+draws.
 
 The chains sample `x / s`, where `s` is the power of two nearest the RMS of the
 measured impedance (`diagnostics["sampling_scale"]`), so the sampler sees
 numbers of order one in any unit. A power of two scales floating-point numbers
 exactly: the same spectrum multiplied by any power of two gives the same draws,
 scaled, bit for bit. Another factor (1000 for kΩ) changes the inputs in their
-last bit, and the chains then differ by Monte Carlo noise only. The coordinate
-Gibbs sampler of 2.3
-(`sampler="gibbs"`) was removed in 2.4; passing `sampler` raises an
-`OptionError`.
+last bit, and the chains then differ by Monte Carlo noise only.
 
 ## Band
 
@@ -221,16 +217,16 @@ noiseless single ZARC). Supplying `sigma_n` or raising
 `max_bounces_per_trajectory` does not help.
 
 A sharp spectrum can stall HMC at an ordinary λ too. On a noise-free single
-RC (the reviewer's `tests/fixtures/A_RC_Ohm_Ohm.csv`, Gaussian basis at the
+RC (`tests/fixtures/A_RC_Ohm_Ohm.csv`, Gaussian basis at the
 default width, first order), the default sampler takes the rejection
 envelope; with `sampler="hmc"` and 4 × 1000 draws:
 
-| λ | HMC of 2.4.1 (fixed time, MAP start, cap 5000) | HMC now | default (rejection), 4 × 5000 draws |
-|---|---|---|---|
-| 1 | R-hat 1.008, ESS 984, 23 s | R-hat 1.005, ESS 1018, 22 s | R-hat 1.001, ESS 8743, 9 s |
-| 0.1 | R-hat 1.33, ESS 10, 45 s | R-hat 1.02, ESS 253–310, about 2.3 minutes | R-hat 1.001, ESS 9382, 8 s |
-| 1e-2, 1e-3 | stuck after 70 trajectories | stops after 100 trajectories, about 20 s | R-hat ≤ 1.002, ESS about 9000, 7–9 s |
-| 1e-3, cap 1e5 | — | R-hat 1.02, ESS 319, about 10 minutes | — |
+| λ | HMC | default (rejection), 4 × 5000 draws |
+|---|---|---|
+| 1 | R-hat 1.005, ESS 1018, 22 s | R-hat 1.001, ESS 8743, 9 s |
+| 0.1 | R-hat 1.02, ESS 253–310, about 2.3 minutes | R-hat 1.001, ESS 9382, 8 s |
+| 1e-2, 1e-3 | stops after 100 trajectories, about 20 s | R-hat ≤ 1.002, ESS about 9000, 7–9 s |
+| 1e-3, cap 1e5 | R-hat 1.02, ESS 319, about 10 minutes | — |
 
 The times include the ridge fit and the bands; the 20 000 rejection draws
 themselves take 0.05 s. With HMC a larger λ or a narrower basis helps, and so
@@ -270,7 +266,7 @@ both methods, keeps that note in `result.warnings`, and samples at the
 `data_1.csv` at 1.6e-4 and that of `LIB_data_2.txt` at 1.6e-5, instead of
 raising this error at 1e-8. On the default grid mGCV selects inside its
 interval on these spectra, and the
-[legacy-grid test](lambda-selection.md#the-legacy-grid-test-of-the-default-grid-a-stopgap)
+[legacy-grid test](lambda-selection.md#the-legacy-grid-test-of-the-default-grid)
 falls back as well: the bands are sampled at 1e-3, 4.0e-4 and 1e-5.
 
 On the noise-free `tutorial/data/1ZARC_exact.csv` mGCV ends at 1e-8 too, and
@@ -337,8 +333,8 @@ design and penalty matrices (the series columns are left out: the inductance
 column 2πf is many decades larger). The reference fit only sets the noise
 level; λ and the MAP of the posterior are unchanged. On the two-RC spectrum
 above with 0.05 Ω of noise, at λ = 1e-2, σ̂ is 0.07 Ω and the 99 % upper bound
-for τ > 10 s stays below 1.5 Ω; from the residuals at λ alone it exceeded
-5 Ω.
+for τ > 10 s stays below 1.5 Ω; from the residuals at λ alone it would
+exceed 5 Ω.
 
 σ̂ is floored at 1e-6 times the RMS of the data, so a noise-free spectrum
 keeps a finite precision.

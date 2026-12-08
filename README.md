@@ -1,5 +1,7 @@
 # pyDRTtools
 
+Version 2.5.1, released 7 December 2026.
+
 pyDRTtools recovers the distribution of relaxation times (DRT) from
 electrochemical impedance spectroscopy (EIS) data. It is the Python version
 of DRTtools and offers:
@@ -30,8 +32,8 @@ python -m pip install .          # headless scripting only
 ```
 
 From PyPI, `python -m pip install "pyDRTtools[gui]"` installs the newest
-published version: that is 0.2 until a 2.x release is published there, and on a
-Python older than 3.12. See [Installation](https://github.com/ciuccislab/pyDRTtools/blob/master/docs/installation.md) for
+published version that supports your Python, which need not be this release
+(`python -m pyDRTtools --version` tells). See [Installation](https://github.com/ciuccislab/pyDRTtools/blob/master/docs/installation.md) for
 Conda and the Windows installer.
 
 ## Quick start
@@ -59,13 +61,9 @@ The [documentation](https://ciuccislab.github.io/pyDRTtools/) covers the [quick 
 the [user guide](https://github.com/ciuccislab/pyDRTtools/blob/master/docs/user-guide.md) for the GUI, scripting and the `pyDRTtools batch`
 command line, the [methods](https://github.com/ciuccislab/pyDRTtools/blob/master/docs/methods/tau-convention.md) (with the run times of
 [Bayesian credible bands](https://github.com/ciuccislab/pyDRTtools/blob/master/docs/methods/bayesian.md)), the
-[API reference](https://ciuccislab.github.io/pyDRTtools/api-reference/) and
-[migrating to 2.4](https://github.com/ciuccislab/pyDRTtools/blob/master/docs/migration.md): 2.4 removes `pyDRTtools.runs`
-(`simple_run`, `Bayesian_run`, `BHT_run`, `peak_analysis`) and the result
-attributes of `EIS_object`, and the helper modules of 0.2 (`basics`, `HMC`, …)
-have moved. The
+[API reference](https://ciuccislab.github.io/pyDRTtools/api-reference/). The
 [tutorial notebook](https://github.com/ciuccislab/pyDRTtools/blob/master/tutorial/tutorial-pyDRTtools.ipynb) recovers known
-synthetic DRTs step by step. Changes are listed in the [changelog](https://github.com/ciuccislab/pyDRTtools/blob/master/CHANGELOG.md);
+synthetic DRTs step by step;
 [contributing](https://github.com/ciuccislab/pyDRTtools/blob/master/docs/contributing.md) explains how to run the checks.
 The [user manual (PDF)](https://github.com/ciuccislab/pyDRTtools/blob/master/manual/pyDRTtools_User_Manual.pdf) walks through the GUI with screenshots.
 

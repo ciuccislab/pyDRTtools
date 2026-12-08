@@ -72,7 +72,7 @@ def test_package_root_exports_the_public_api():
         assert getattr(pyDRTtools, name) is not None
     with pytest.raises(AttributeError):
         pyDRTtools.no_such_name
-    # BHTNumericalError was never raised and is gone (2.4.1).
+    # BHTNumericalError is not part of the API.
     with pytest.raises(ImportError):
         from pyDRTtools import BHTNumericalError  # noqa: F401
     assert not hasattr(api, "BHTNumericalError")
@@ -84,8 +84,9 @@ def test_package_root_exports_the_public_api():
     assert declared == set(pyDRTtools.__all__)
 
 
-def test_the_grid_names_of_the_migration_are_public():
-    # The changelog and docs/migration.md name them as the way back to the numbers of 2.4.3.
+def test_the_grid_names_are_public():
+    # DEFAULT_TAU_MODE, DEFAULT_TAU_EXTENSION and LEGACY_GRID are public and documented in the API reference;
+    # LEGACY_GRID is the same object at the package root and unpacks to the 1/f grid without extension.
     from pyDRTtools import options
 
     assert {"DEFAULT_TAU_MODE", "DEFAULT_TAU_EXTENSION", "LEGACY_GRID"} <= set(options.__all__)
@@ -545,35 +546,35 @@ def test_second_order_capability(options_type):
 
 @pytest.mark.parametrize("options_type", ALL_OPTIONS)
 @pytest.mark.parametrize("mode", ["legacy_discrete", "continuous", "natural_cubic"])
-def test_passing_the_removed_pwl_penalty_mode_names_its_removal(options_type, mode):
+def test_passing_pwl_penalty_mode_is_refused(options_type, mode):
     for build in (options_type, options_type.build):
-        with pytest.raises(OptionError, match="pwl_penalty_mode is not available since 2.4.1"):
+        with pytest.raises(OptionError, match="pwl_penalty_mode is not available:"):
             build(rbf_type="PWL", pwl_penalty_mode=mode)
 
 
-def test_run_functions_name_the_removed_pwl_penalty_mode():
+def test_run_functions_refuse_pwl_penalty_mode():
     for run in (api.run_simple, api.run_bht_consistency):
-        with pytest.raises(OptionError, match="pwl_penalty_mode is not available since 2.4.1"):
+        with pytest.raises(OptionError, match="pwl_penalty_mode is not available:"):
             run(make_entry(), rbf_type="PWL", pwl_penalty_mode="continuous")
 
 
 @pytest.mark.parametrize("options_type", ALL_OPTIONS)
 @pytest.mark.parametrize("window", [None, (-50.0, 50.0)])
-def test_passing_the_removed_rbf_forward_window_names_its_removal(options_type, window):
+def test_passing_rbf_forward_window_is_refused(options_type, window):
     for build in (options_type, options_type.build):
-        with pytest.raises(OptionError, match="rbf_forward_window is not available since 2.4.1"):
+        with pytest.raises(OptionError, match="rbf_forward_window is not available:"):
             build(rbf_forward_window=window)
 
 
-def test_run_functions_name_the_removed_rbf_forward_window():
+def test_run_functions_refuse_rbf_forward_window():
     for run in (api.run_simple, api.run_bht_consistency):
-        with pytest.raises(OptionError, match="rbf_forward_window is not available since 2.4.1"):
+        with pytest.raises(OptionError, match="rbf_forward_window is not available:"):
             run(make_entry(), rbf_forward_window=(-50.0, 50.0))
 
 
 @pytest.mark.parametrize(("name", "value"), [("rng", None), ("rng", np.random.default_rng(0)), ("bht_seed", 3)])
-def test_passing_the_removed_bht_start_options_names_their_removal(name, value):
-    message = f"{name} is not available since 2.4.1: BHT fits once from its deterministic start"
+def test_passing_bht_start_options_is_refused(name, value):
+    message = f"{name} is not available: BHT fits once from its deterministic start"
     for build in (BHTOptions, BHTOptions.build, lambda **kwargs: api.run_bht_consistency(make_entry(), **kwargs)):
         with pytest.raises(OptionError, match=message):
             build(**{name: value})
@@ -581,9 +582,10 @@ def test_passing_the_removed_bht_start_options_names_their_removal(name, value):
 
 @pytest.mark.parametrize("options_type", ALL_OPTIONS)
 @pytest.mark.parametrize("rbf_type", ["Cauchy", "Inverse Quadric"])
-def test_the_two_bases_of_0_2_that_are_gone_are_rejected_with_the_reason(options_type, rbf_type):
-    # With them the fit took the series resistance into the DRT: R_inf came out as 0 for a spectrum with 10 ohm.
-    with pytest.raises(OptionError, match=f"rbf_type='{rbf_type}' is not available since 2.3.7.*R_inf came out as 0"):
+def test_the_two_unsupported_bases_are_rejected_with_the_reason(options_type, rbf_type):
+    # With these bases the fit takes the series resistance into the DRT (R_inf = 0 for a spectrum with 10 ohm);
+    # the error gives that reason.
+    with pytest.raises(OptionError, match=f"rbf_type='{rbf_type}' is not available:.*R_inf comes out as 0"):
         options_type(rbf_type=rbf_type)
 
 

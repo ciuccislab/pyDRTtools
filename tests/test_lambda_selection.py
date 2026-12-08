@@ -116,7 +116,7 @@ def _lc_reference(A, Z, M, lam, h=1e-2):
     """Minus the curvature of (log eta, log theta) by central differences in s = log lambda.
 
     The step is 1e-2, not smaller: the second differences divide the rounding of the solves by h**2, and with
-    h = 1e-3 that error depended on the BLAS (3e-4 of the score with one build, 7e-6 with another). At 1e-2 the
+    h = 1e-3 that error depends on the BLAS (3e-4 of the score with one build, 7e-6 with another). At 1e-2 the
     truncation error, at most 1.3e-4 here, is the same with every BLAS.
     """
 
@@ -227,8 +227,8 @@ def _stacked(A, root, lam):
 
 @pytest.mark.parametrize("lam", [1e-7, 1e-5])
 def test_gcv_family_scores_of_a_gram_without_a_cholesky_factor_match_a_qr_reference(lam):
-    # A diagonal added to make such a Gram factor is sized by the inductance entry, 1e12 times the DRT block,
-    # and scored another problem: GCV then selected lambda = 37 where 5e-4 was right.
+    # A diagonal added to make such a Gram factor would be sized by the inductance entry, 1e12 times the DRT
+    # block, and would score another problem: GCV would select lambda = 37 where 5e-4 is right.
     scorer, A, Z, root = _broad_basis_problem(lam)
     n = Z.size
     Q = scipy.linalg.qr(_stacked(A, root, lam), mode="economic")[0][:n]  # the hat matrix is Q Q'
@@ -245,7 +245,7 @@ def test_gcv_family_scores_of_a_gram_without_a_cholesky_factor_match_a_qr_refere
 
 
 def test_l_curve_score_of_a_gram_without_a_cholesky_factor_is_the_corner_curvature():
-    # The stacked system has a condition number of about 4e8: with h = 1e-3 the second differences were rounding
+    # The stacked system has a condition number of about 4e8: with h = 1e-3 the second differences are rounding
     # (0.55 % off with OpenBLAS, the BLAS of the Linux and Windows wheels of NumPy). See _lc_reference.
     lam, h = 1e-5, 1e-2
     scorer, A, Z, root = _broad_basis_problem(lam)
@@ -314,7 +314,7 @@ def _blocked_scorer(path, **options):
 
 
 def _cold_fold_losses(scorer, value):
-    """Held-out losses of every fold with its QP solved from scratch by solve_ridge_nnls, as before warm starts."""
+    """Held-out losses of every fold with its QP solved from scratch by solve_ridge_nnls, without warm starts."""
     folds, _, mass = scorer._blocked
     A_re, A_im, Z_re, Z_im = scorer.raw
     w_re, w_im = scorer.weights
@@ -344,8 +344,9 @@ def _assert_cold_fold_losses(scorer, value):
 
     Both end on the Householder solution of the same passive set, the same bits where the BLAS gives the same bits
     for the same input. Intel MKL need not, even with MKL_CBWR=AUTO: on Windows about 800 of the 810 losses of the
-    bundled example at the selected lambda differed by up to 8e-14 (8e-12 relative). The budget takes the number of coefficients for ``n``
-    and the largest condition number of the unit-column regularized training systems of the folds for ``kappa``.
+    bundled example at the selected lambda differ by up to 8e-14 (8e-12 relative). The budget takes the number of
+    coefficients for ``n`` and the largest condition number of the unit-column regularized training systems of the
+    folds for ``kappa``.
     """
     folds, _, mass = scorer._blocked
     kappa = 1.0
@@ -395,7 +396,7 @@ def test_blocked_kf_1se_warm_started_fold_solves_are_the_cold_solves_to_roundoff
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")
 @pytest.mark.parametrize("rcond_min", [lambda_scores.GRAM_RCOND_MIN, np.inf])
 def test_blocked_kf_1se_solves_one_fold_qp_from_scratch_per_spectrum(monkeypatch, rcond_min):
-    # It solved all 11340 fold QPs of LIB_data.txt from scratch in about 40 s; warm starts take a seventh of that.
+    # Solving all 11340 fold QPs of LIB_data.txt from scratch takes about 40 s; warm starts take a seventh of that.
     # The iterates follow the normal equations of their passive sets, or Householder solves where those are too
     # ill-conditioned (every one with rcond_min = inf); the end point is a Householder solve either way.
     monkeypatch.setattr(lambda_scores, "GRAM_RCOND_MIN", rcond_min)
@@ -417,8 +418,7 @@ def test_blocked_kf_1se_solves_one_fold_qp_from_scratch_per_spectrum(monkeypatch
 
 @pytest.mark.slow
 def test_blocked_kf_1se_selection_on_lib_data_is_unchanged_by_the_warm_starts():
-    # The 2.3.x fallback lambda on LIB_data.txt, selected from the same grid of 81 lambdas as before, on the grid of
-    # 2.3.x, the legacy grid.
+    # The reference fallback lambda on LIB_data.txt, selected from a grid of 81 lambdas, on the legacy grid.
     selection = api.run_simple(
         ROOT / "tutorial" / "data" / "measured" / "LIB_data.txt", cv_type="blocked-kf-1se", **LEGACY_GRID
     ).lambda_selection
@@ -438,7 +438,7 @@ def test_blocked_kf_1se_lambda_barely_depends_on_the_layout_seed(monkeypatch):
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")
 def test_every_search_scores_with_one_blas_thread(monkeypatch):
     # The systems are small, so BLAS threads only cost time: with 24 OpenBLAS threads on Windows,
-    # blocked-kf-1se needed 170 s instead of 30 s on tutorial/data/measured/data_1.csv.
+    # blocked-kf-1se needs 170 s instead of 30 s on tutorial/data/measured/data_1.csv.
     def blas_threads():
         return {pool["num_threads"] for pool in threadpoolctl.threadpool_info() if pool["user_api"] == "blas"}
 
@@ -583,7 +583,7 @@ def test_an_unknown_fallback_mode_is_rejected():
 
 
 DATA_1 = ROOT / "tutorial" / "data" / "measured" / "data_1.csv"
-# The blocked-kf-1se lambda of data_1.csv, 10**-3.8, which 2.3.x and 2.4.0 fell back to. These runs are on the
+# The blocked-kf-1se lambda of data_1.csv, 10**-3.8, the reference fallback value. These runs are on the
 # legacy grid 1/f, where mGCV selects the lower end; the default grid is tested below.
 DATA_1_LAMBDA = 0.00015848931924611142
 DATA_1_FALLBACK = (
@@ -625,8 +625,9 @@ SLOW_END_PEAK = EDGE_PEAK + r"\S+ s, within .* of the slowest collocation time"
     + ["LIB_data.txt"],
 )
 def test_on_the_default_grid_the_measured_spectra_fall_back_as_on_the_legacy_grid(name):
-    # Before the legacy-grid test of "auto" mGCV kept its interior lambda here, and its DRT oscillated. The DRT of
-    # LIB_data_2.txt still peaks at the slow end of the grid at the fallback lambda.
+    # Without the fallback mGCV keeps its interior lambda here, and its DRT oscillates; "auto" makes the
+    # legacy-grid test and falls back. The DRT of LIB_data_2.txt still peaks at the slow end of the grid at the
+    # fallback lambda.
     path = ROOT / "tutorial" / "data" / "measured" / name
     with expected_warnings(allowed=(SLOW_END_PEAK,)):
         kept = api.run_simple(path, fallback_on_boundary=False)
@@ -644,8 +645,8 @@ def test_on_the_default_grid_the_measured_spectra_fall_back_as_on_the_legacy_gri
     assert kept.lambda_selection.fallback_trigger == "" and selection.fallback_reason in result.warnings
 
 
-# An extension of the default grid keeps the legacy-grid test: before 2.4.6 it switched the test off, and mGCV kept
-# its interior lambda (1.7e-5 on LIB_data.txt with the (0, 1.8) that the grid diagnostics suggest on LIB_data_2.txt,
+# An extension of the default grid keeps the legacy-grid test. Without the test mGCV would keep its interior
+# lambda (1.7e-5 on LIB_data.txt with the (0, 1.8) that the grid diagnostics suggest on LIB_data_2.txt,
 # 59 times below the 1e-3 of the default grid; 2.42e-6 with (1, 0.8)). blocked-kf-1se selects on the grid of the run
 # (measured): 10**-2.6 and 10**-3.
 EXTENDED_GRID_FALLBACK = {(0.0, 1.8): 0.002511886431509582, (1.0, 0.8): 0.001}
@@ -688,7 +689,7 @@ def test_on_the_default_grid_a_selection_inside_the_interval_on_both_grids_is_ke
 
 
 def test_describe_names_the_end_of_an_interval_whose_lambda_squared_overflows():
-    # describe() raised OverflowError (34, 'Result too large') on lambda**2 above about 1e154.
+    # describe() handles lambda**2 above about 1e154, where float arithmetic raises OverflowError.
     with expected_warnings(LOWER_END.format("GCV")):
         result = api.run_simple(DATA_1, lambda_interval=(1e200, 1e300), cv_type="GCV", fallback_on_boundary=False)
     assert result.lambda_selection.describe() == (
@@ -751,7 +752,7 @@ def test_a_minimum_refined_inside_the_first_grid_cell_is_a_lower_end_selection()
 FALLBACK_USED = r"{} selected lambda=\S+, the lower end .*; blocked-kf-1se was used instead\.$"
 UNUSED_FALLBACK = r"the blocked-kf-1se fallback was not used: its one-SE rule ran to the upper end of its grid"
 # The default lambda of the bundled measured spectra: mGCV at the lower end, replaced by blocked-kf-1se inside the
-# interval; the values of the unmodified code, as in tests/golden/ (10**-3.6, 10**-4.8 and 10**-3.8).
+# interval; the reference values, as in tests/golden/ (10**-3.6, 10**-4.8 and 10**-3.8).
 MEASURED_FALLBACK = {
     "LIB_data.txt": 0.0002511886431509582,
     "LIB_data_2.txt": 1.584893192461114e-05,
@@ -808,7 +809,7 @@ def test_auto_keeps_a_lower_end_selection_whose_fallback_lies_above_the_interval
     ):
         kept = select_lambda("GCV", _UpwardScorer(1e4), (1e-2, 1e2))
     assert kept.effective_method == "GCV" and kept.requested_lambda == kept.lambda_ and kept.lambda_ < 1.1e-2
-    # A loss least inside the interval replaces the lower end, as before.
+    # A loss least inside the interval replaces the lower end.
     with expected_warnings(FALLBACK_USED.format("GCV")):
         used = select_lambda("GCV", _UpwardScorer(10.0), (1e-2, 1e2))
     assert (used.requested_method, used.effective_method) == ("GCV", "blocked-kf-1se") and not used.at_boundary
@@ -826,9 +827,9 @@ def test_requested_lambda_is_summarised_and_described_when_a_fallback_replaced_i
 
 @pytest.mark.parametrize("case_id", ["C07", pytest.param("C19", marks=pytest.mark.slow)])
 def test_auto_keeps_the_mgcv_lower_end_of_a_target_faster_than_the_grid(case_id):
-    # The unmodified code fell back to 1e8, the upper end of the widened grid, with three warnings: a DRT area of
-    # 1.9e-5 Ohm for a true 10 Ohm on C07, and a relative impedance error of 15.0 % against 10.9 % at 1e-8. The
-    # refused fallback beside the edge peak adds the advice to select lambda again on an extended grid.
+    # A fallback to 1e8, the upper end of the widened grid, would give three warnings: a DRT area of 1.9e-5 Ohm
+    # for a true 10 Ohm on C07, and a relative impedance error of 15.0 % against 10.9 % at 1e-8. "auto" refuses
+    # it; the refused fallback beside the edge peak adds the advice to select lambda again on an extended grid.
     with expected_warnings(UNUSED_FALLBACK, LOWER_END.format("mGCV"), FALLBACK_GRID, allowed=(EDGE_PEAK,)) as caught:
         result = api.run_simple(boundary20_spectrum(case_id), **STUDY_OPTIONS, cv_type="mGCV", **LEGACY_GRID)
     selection = result.lambda_selection
@@ -949,8 +950,9 @@ def test_auto_asks_blocked_kf_1se_when_the_selection_on_the_legacy_grid_is_on_th
 
 
 def test_the_legacy_grid_test_covers_gcv_mgcv_and_rgcv_and_not_kf():
-    # On noisy white-noise controls kf made the test fire where 2.4.3 kept its lambda (LEGACY_LOWER_END_METHODS): it
-    # keeps the rule of the lower end alone. The scorers of the test above, under every selector of the GCV family.
+    # On noisy white-noise controls kf would make the test fire where the rule of the lower end keeps its lambda,
+    # so kf is not in LEGACY_LOWER_END_METHODS: it keeps the rule of the lower end alone. The scorers of the test
+    # above, under every selector of the GCV family.
     assert LEGACY_LOWER_END_METHODS == ("GCV", "mGCV", "rGCV") and "kf" in FALLBACK_METHODS
     for method in LEGACY_LOWER_END_METHODS:
         legacy = _LegacyScorers()
@@ -1400,7 +1402,7 @@ def test_a_sigma_n_pair_is_checked_with_the_degrees_of_freedom_of_one_part():
 
 
 def test_the_envelope_suggestion_uses_the_credible_level_of_a_bayesian_run_by_default(example):
-    # The default was 0.95, the GUI and BayesianOptions 0.99: on the example 0.00681 against 0.0178.
+    # The default is 0.99, as in the GUI and BayesianOptions: 0.0178 on the example, against 0.00681 at 0.95.
     suggestion = suggest_lambda_by_envelope(example)
     assert suggestion.credible_level == BayesianOptions.build().credible_level == 0.99
     assert suggestion.lambda_ == suggest_lambda_by_envelope(example, credible_level=0.99).lambda_
@@ -1430,13 +1432,14 @@ def test_the_envelope_suggestion_uses_the_credible_level_of_a_bayesian_run_by_de
     ],
 )
 def test_every_bad_argument_of_the_envelope_suggestion_raises_option_error(argument, message):
-    # credible_level, threshold and lambda_grid raised TypeError or ValueError, or a bad threshold suggested nothing.
+    # A bad credible_level, threshold or lambda_grid raises OptionError, not TypeError or ValueError, and a bad
+    # threshold does not pass silently.
     with pytest.raises(OptionError, match=message):
         suggest_lambda_by_envelope(zarc_entry(), **argument)
 
 
 def test_envelope_with_discard_inductive_data_scans_the_points_a_run_keeps():
-    # data_1.csv has 107 points; Discard Inductive Data fits 99. On all 107 the scan suggested 2.15 (0.825 at 95 %).
+    # data_1.csv has 107 points; Discard Inductive Data fits 99. On all 107 the scan suggests 2.15 (0.825 at 95 %).
     entry = api.load_eis_file(DATA_1)
     kept = pretreatment.discard_high_freq_inductive(entry)
     assert (entry.freq.size, kept.freq.size) == (107, 99)
@@ -1667,8 +1670,8 @@ def _timed_run(path, **options):
 
 @pytest.mark.parametrize("cv_type", ["GCV", "mGCV"])
 def test_gcv_selection_on_a_long_measured_spectrum_without_the_fallback_is_fast(cv_type):
-    # It took 63 s while a lower-end selection fell back to blocked-kf-1se and every lambda had its own SVD; the
-    # SVD per lambda alone, for the 227 lambdas the selection scores, adds about 0.6 s, 6 times the fixed-lambda run.
+    # Without the fallback a lower-end selection is not followed by blocked-kf-1se. An SVD per lambda, for the 227
+    # lambdas the selection scores, would add about 0.6 s, 6 times the fixed-lambda run.
     # With one generalized SVD the selection takes about as long as that run. Both runs on the legacy grid 1/f,
     # where both selectors select the lower end here.
     path = ROOT / "tutorial" / "data" / "measured" / "LIB_data.txt"

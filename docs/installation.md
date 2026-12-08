@@ -24,9 +24,8 @@ From PyPI, the same commands take the package name instead of the dot:
 python -m pip install "pyDRTtools[gui]"
 ```
 
-PyPI serves the newest published version that supports your Python: 0.2
-until a 2.x release is published there, and on a Python older than 3.12. Check with
-`python -m pyDRTtools --version`.
+PyPI serves the newest published version that supports your Python, which
+need not be this release. Check with `python -m pyDRTtools --version`.
 
 ## With Conda
 

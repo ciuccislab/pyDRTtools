@@ -113,8 +113,8 @@ raises `SolverError` as well.
 
 Every fit is a bounded least-squares fit with the analytic Jacobian, so a run
 is deterministic and takes a fraction of a second; `rng` and the `de_*`
-options of the differential evolution of earlier versions are accepted and
-unused. The fits work on the DRT divided by its maximum, and the amplitudes
+options of a differential evolution are accepted and unused. The fits work on
+the DRT divided by its maximum, and the amplitudes
 are scaled back afterwards, so that the peaks do not depend on the impedance
 unit. The amplitudes are nonnegative, the centres stay on the `ln tau` grid
 and a width is between about one grid spacing (`1 / w` is at most

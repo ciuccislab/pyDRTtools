@@ -22,7 +22,6 @@ impedance model is on [Tau and sign conventions](methods/tau-convention.md).
   the command line. The methods pages also cover
   [bases and shape control](methods/rbf.md) and [input checks](methods/pretreatment.md);
   the [API reference](api-reference.md) is generated from the docstrings.
-- Users of 0.2 or 2.3 should read [migrating to 2.4](migration.md).
 - Users of MATLAB DRTtools: [pyDRTtools and DRTtools](user-guide.md#pydrttools-and-drttools)
   lists what the two tools share and where they differ by design.
 - The tutorial notebook `tutorial/tutorial-pyDRTtools.ipynb` in the source

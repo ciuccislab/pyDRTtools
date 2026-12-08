@@ -2,8 +2,8 @@
 PyQt5 layout of the pyDRTtools main window: widgets, texts and tooltips. The
 callbacks, and the items of the option combo boxes, live in GUI.py.
 
-The window is built with Qt layout managers instead of fixed geometries, so it
-resizes cleanly on any screen.
+The window is built with Qt layout managers, so it resizes cleanly on any
+screen.
 """
 
 from PyQt5 import QtCore, QtWidgets
@@ -22,7 +22,7 @@ BHT_TOOLTIP = (
 TAU_MODE_TOOLTIP = (
     "Collocation timescales of the DRT basis functions: τ = 1/(2πf) (default), the characteristic relaxation-time "
     "window where a Debye element with time τ has its -Z'' apex at f, τ = 1/f (legacy grid, the default of "
-    "pyDRTtools 2.4.3 and of MATLAB DRTtools), or "
+    "MATLAB DRTtools), or "
     "Custom range, log-spaced from min to max at the given points per decade. A peak cannot be located outside "
     "the first and last node. Simple DRT, Bayesian DRT and Peak Fit runs and the envelope scan use it. Hilbert "
     "Transform runs use τ = 1/f with extension 0; 0, which scores Kramers-Kronig consistency more sharply, until τ "
@@ -169,7 +169,7 @@ class Ui_MainWindow:
         panel.setMinimumWidth(LEFT_PANEL_MIN_WIDTH)
         panel.setMaximumWidth(LEFT_PANEL_MAX_WIDTH)
         panel_layout = self._box_layout(QtWidgets.QVBoxLayout, panel, spacing=8)
-        # Ask for the full width: at the width of its contents the Settings fields no longer fit beside their labels.
+        # Ask for the full width: at the width of its contents the Settings fields do not fit beside their labels.
         panel_layout.addSpacerItem(QtWidgets.QSpacerItem(LEFT_PANEL_MAX_WIDTH, 0))
         scroll = self._make(QtWidgets.QScrollArea, panel, "left_scroll", widgetResizable=True)
         scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
@@ -193,8 +193,8 @@ class Ui_MainWindow:
         box, form = self._form_box(column, "settings_box", "Settings")
         button, line, combo, row = QtWidgets.QPushButton, QtWidgets.QLineEdit, self._combo, self._row
         row(form, "import_label", "Data File", self._make(button, box, "import_button", text="Import", accent=True))
-        # On two rows: beside its label this field moved and changed width with the display scale, and at
-        # 175 % it cut its longest item.
+        # On two rows: beside its label this field would move and change width with the display scale, and at
+        # 175 % it would cut its longest item.
         form.addRow(self._label(box, "imaginary_label", "Imaginary Column"))
         form.addRow(combo(box, "imaginary_choice"))
         row(form, "discre_label", "Discretization", combo(box, "discre_choice"), wrap=True)
@@ -264,7 +264,7 @@ class Ui_MainWindow:
         ht_row.addWidget(extend)
         extend.setVisible(False)
         # During a run Cancel takes the place of the run buttons on their first row (GUI._set_busy): as a row of its
-        # own it made the box taller and raised a window at its minimum height. The hidden Hilbert Transform keeps
+        # own it would make the box taller and raise a window at its minimum height. The hidden Hilbert Transform keeps
         # its row, so that the box keeps its height.
         policy = self.HT_button.sizePolicy()
         policy.setRetainSizeWhenHidden(True)

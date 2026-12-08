@@ -12,9 +12,8 @@ import shutil
 import stat
 import sys
 import uuid
-import warnings
 from collections.abc import Mapping, Set
-from contextlib import contextmanager, suppress
+from contextlib import suppress
 from dataclasses import fields, is_dataclass
 from datetime import UTC, datetime
 from importlib import resources
@@ -691,7 +690,7 @@ _EXPORT_FIRST_COLUMN = {
 _PEAK_COMPANION_START = PEAK_TABLE_COLUMNS[:2]
 # The fitted spectrum of an EIS fit export: the first three names of its header (FIT_HEADER, and that of BHT).
 _EXPORTED_FIT_COLUMNS = ("freq", "mu_Z_re", "mu_Z_im")
-# The fit export of MATLAB DRTtools 2.1.3: the first three names of the header below its # comment lines, in lower
+# The fit export of MATLAB DRTtools: the first three names of the header below its # comment lines, in lower
 # case. It writes _ohm in them whatever the unit; its "# impedance_unit: <unit>" comment holds the unit.
 _MATLAB_FIT_COLUMNS = ("observation_frequency_hz", "mu_z_re_ohm", "mu_z_im_ohm")
 _MATLAB_UNIT_COMMENT = re.compile(r"\s*#\s*impedance_unit\s*:(?P<unit>.*)")
@@ -721,7 +720,7 @@ def _ascii_unit(unit: str) -> str:
 
 
 def _matlab_fit_refusal(path: Path, comments: list[str]) -> str:
-    """Return why the fit export of MATLAB DRTtools 2.1.3 at ``path`` is refused, with the unit of its
+    """Return why the fit export of MATLAB DRTtools at ``path`` is refused, with the unit of its
     ``# impedance_unit:`` comment among ``comments`` when it names one."""
     units = [match["unit"].strip() for line in comments if (match := _MATLAB_UNIT_COMMENT.match(line))]
     unit = units[0] if units and _impedance_unit(units[0]) else None
@@ -732,13 +731,13 @@ def _matlab_fit_refusal(path: Path, comments: list[str]) -> str:
         else "in the unit that its # impedance_unit: comment records"
     )
     return (
-        f"'{path}' is an EIS fit export of MATLAB DRTtools 2.1.3, not a measured impedance spectrum, and pyDRTtools "
+        f"'{path}' is an EIS fit export of MATLAB DRTtools, not a measured impedance spectrum, and pyDRTtools "
         "does not import fit exports: a fitted spectrum is the model of a run, and its DRT would be the DRT of that "
         "model. Import the measured spectrum that the run was made from. To analyse the fitted spectrum anyway: its "
         f"columns observation_frequency_hz (Hz), mu_Z_re_ohm and mu_Z_im_ohm are {where}; delete the rows above its "
         f"header and rename observation_frequency_hz to 'freq (Hz)', mu_Z_re_ohm to 'Zreal ({label})' and mu_Z_im_ohm "
         f"to 'Zimag ({label})', or to '-Zimag ({label})' if it holds -Z''. Its other columns are then ignored. "
-        "DRTtools 2.1.3 writes _ohm in these names even for area-specific data (Ohm cm^2), so take the unit from its "
+        "DRTtools writes _ohm in these names even for area-specific data (Ohm cm^2), so take the unit from its "
         "# impedance_unit: comment, not from the names."
     )
 
@@ -750,9 +749,9 @@ def export_refusal(path) -> str | None:
     export is the model of a run, not a measurement. The message names the file type, says to import the measured
     spectrum and, for an EIS fit export, how to make a spectrum of its fitted columns, in the unit that the metadata
     of the export records (``<table>.metadata.json``, or for a table of :data:`BATCH_ITEM_TABLES` the
-    ``metadata.json`` of its batch item). The fit export of MATLAB DRTtools 2.1.3 is refused the same way, with
+    ``metadata.json`` of its batch item). The fit export of MATLAB DRTtools is refused the same way, with
     its unit taken from its ``# impedance_unit:`` comment. The loaders ask only about a file that their readers
-    refused, so every readable file is read as before.
+    refused, so a readable file is always read.
     """
     path = normalize_filesystem_path(path)
     try:
@@ -1371,51 +1370,3 @@ def export_figure(figure, path, result=None, extra_options=None):
     sidecar = path + ".metadata.json"
     write_together([(path, save, _export_error(path)), (sidecar, json_writer(metadata), json_error(sidecar))])
     return [path, sidecar]
-
-
-# --------------------------------------------------------------------------------------------- deprecated names
-# The single-file writers of 2.4.4 and earlier, kept for scripts that import them; each call raises a
-# DeprecationWarning.
-
-
-def _deprecated(name, replacement, stacklevel=3):
-    warnings.warn(
-        f"pyDRTtools.io.{name} is deprecated since 2.4.5 and will be removed; use {replacement}.",
-        DeprecationWarning,
-        stacklevel=stacklevel,
-    )
-
-
-@contextmanager
-def atomic_path(path):
-    """Deprecated: yield a temporary path beside ``path`` and move it onto ``path`` on success; use
-    :func:`write_together`. On any failure the temporary file is removed and an existing ``path`` is left untouched.
-    """
-    # Raised on entering the with block: this generator and contextlib's __enter__ sit between it and the caller.
-    _deprecated("atomic_path", "write_together", stacklevel=4)
-    target, temporary = _names_beside(os.fspath(path), os.path.splitext(path)[1])
-    try:
-        yield temporary
-        os.replace(temporary, target)
-    except BaseException:
-        with suppress(FileNotFoundError):
-            os.unlink(temporary)
-        raise
-
-
-def write_table(path, header, columns, metadata_rows=(), *, leading_table=None, encoding="utf-8", **csv_format):
-    """Deprecated: atomically write one table as :func:`table_writer` lays it out; use :func:`table_writer` with
-    :func:`write_together`. Raises :class:`ExportError` when the file cannot be written."""
-    _deprecated("write_table", "table_writer with write_together")
-    write = table_writer(
-        path, header, columns, metadata_rows, leading_table=leading_table, encoding=encoding, **csv_format
-    )
-    write_together([(path, write, _export_error(path))])
-
-
-def write_peak_companion(path, result, *, encoding, **csv_format):
-    """Deprecated: atomically write the peak companion of a peak analysis; use :func:`peak_companion_writer` with
-    :func:`write_together`. Raises :class:`ExportError` when the file cannot be written."""
-    _deprecated("write_peak_companion", "peak_companion_writer with write_together")
-    write = peak_companion_writer(path, result, encoding=encoding, **csv_format)
-    write_together([(path, write, _export_error(path))])

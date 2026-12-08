@@ -39,7 +39,6 @@ nav:
       - Peak analysis: methods/peaks.md
       - Input checks: methods/pretreatment.md
   - API reference: api-reference.md
-  - Migrating to 2.4: migration.md
   - Contributing: contributing.md
 
 validation:

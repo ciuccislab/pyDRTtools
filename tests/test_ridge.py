@@ -230,8 +230,8 @@ def _non_finite_in_a_factor_row(factor, pivots, rank, info):
 def _stopped_step_counted(factor, pivots, rank, info):
     """Count the step at which ``dpstrf`` stopped in the rank, its pivot 0 and the rest of its row 0/0.
 
-    One way to get what the verification report of 2.4.3 saw under Intel MKL: one non-finite entry in the
-    factor of a penalty with R and L columns, and none with L off (a last row of the diagonal alone).
+    One way to get what Intel MKL can return: one non-finite entry in the factor of a penalty with R and L
+    columns, and none with L off (a last row of the diagonal alone).
     """
     factor[rank, rank] = 0.0
     factor[rank, rank + 1 :] = np.nan
@@ -265,7 +265,7 @@ def test_penalty_root_falls_back_to_an_eigendecomposition_without_a_valid_factor
 
 
 def _report_rc_spectrum():
-    """The spectrum of the 2.4.3 verification report: R_inf 10 Ohm and 100 Ohm || tau 1 us, 5 MHz to 20 Hz."""
+    """A reference spectrum: R_inf 10 Ohm and 100 Ohm || tau 1 us, 5 MHz to 20 Hz."""
     freq = np.logspace(np.log10(5e6), np.log10(20.0), 152)
     Z = 10.0 + 100.0 / (1.0 + 2j * np.pi * freq * 1e-6)
     return api.EIS_object(freq, Z.real, Z.imag, imaginary="Zpp")
@@ -333,8 +333,8 @@ def test_solve_nnls_names_the_steps_tried_when_no_result_passes_the_check(monkey
 
 @pytest.mark.parametrize("lambda_value", [1e-14, 1e-16])
 def test_run_simple_fits_a_spectrum_of_the_basis_exactly_at_a_tiny_lambda(lambda_value):
-    # On this noise-free spectrum SciPy's nnls ran out of its 620 iterations at lambda 1e-14 and below, and the
-    # run raised SolverError; with 6200 it converges.
+    # On this noise-free spectrum SciPy's nnls runs out of 620 iterations at lambda 1e-14 and below; with 6200 it
+    # converges.
     freq = np.logspace(5, -2, 61)
     Z0 = 10 + 1 / (1 + 2j * np.pi * freq * 1e-2)
     prepared = ridge_core.prepare_ridge_system(
@@ -666,8 +666,8 @@ def _min_times(*calls):
 def test_run_simple_on_a_custom_grid_is_fast_and_recovers_the_two_rc_circuit():
     # The reference is the same run on the legacy grid tau = 1/f, one node per frequency, assembled by the Toeplitz
     # path, without the grid comparison, which a custom grid does not run; both runs make the two lambda-sensitivity
-    # solves. The custom grid pays the 51 x 91 panel quadrature: 3.4 to 3.6 times the reference (35 and 10 ms). The
-    # adaptive quad_vec it replaced took 0.28 s for the assembly alone, about 28 times the reference run.
+    # solves. The custom grid pays the 51 x 91 panel quadrature: 3.4 to 3.6 times the reference (35 and 10 ms). An
+    # adaptive quad_vec would take 0.28 s for the assembly alone, about 28 times the reference run.
     entry = _two_rc_entry()
     options = dict(cv_type="custom", reg_param=1e-3, induct_used=0, grid_check=False)
     assert not rbf_kernels._can_use_toeplitz(TWO_RC_FREQ, TWO_RC_PANEL_TAU_GRID)
@@ -683,10 +683,10 @@ def test_run_simple_on_a_custom_grid_is_fast_and_recovers_the_two_rc_circuit():
 
 def test_a_simple_run_on_the_default_grid_is_fast():
     # The default grid of 1ZARC.csv, 89 nodes on 81 frequencies, and the 109 of its grid comparison are rectangular
-    # Toeplitz assemblies. The reference is the same run on the legacy grid without the comparison, the work of
-    # 2.4.3 and the two lambda-sensitivity solves: the default run adds the comparison's assembly and solve, 1.6 to
-    # 1.7 times the reference (39 and 25 ms). With both rectangular grids assembled by panel quadrature it took 4.0
-    # times the reference, with either one 2.6 to 2.8 times.
+    # Toeplitz assemblies. The reference is the same run on the legacy grid without the comparison, with the two
+    # lambda-sensitivity solves: the default run adds the comparison's assembly and solve, 1.6 to 1.7 times the
+    # reference (39 and 25 ms). With both rectangular grids assembled by panel quadrature it would take 4.0 times
+    # the reference, with either one 2.6 to 2.8 times.
     entry = api.load_eis_file(EXAMPLE)
     options = dict(cv_type="custom", reg_param=1e-3)
     (result, _), (default, legacy) = _min_times(
@@ -729,8 +729,8 @@ def test_a_51_by_91_custom_grid_assembles_quickly():
     # At the step of the frequencies the same size is a rectangular Toeplitz matrix.
     assert rbf_kernels._can_use_toeplitz(TWO_RC_FREQ, TWO_RC_TAU_GRID)
     # The reference is the Toeplitz assembly of the legacy grid tau = 1/f, one row of integrals: the panel
-    # quadrature of all 51 x 91 entries takes about 35 times as long, the adaptive quad_vec it replaced 0.28 s,
-    # about 450 times.
+    # quadrature of all 51 x 91 entries takes about 35 times as long, an adaptive quad_vec 0.28 s, about 450
+    # times.
     legacy_epsilon = rbf_kernels.compute_epsilon(1.0 / TWO_RC_FREQ, 0.5, "Gaussian", "FWHM Coefficient")
     ((A_re, A_im), _), (custom, legacy) = _min_times(
         lambda: rbf_kernels.assemble_A_re_im(TWO_RC_FREQ, TWO_RC_PANEL_TAU_GRID, epsilon, "Gaussian"),
@@ -873,8 +873,9 @@ def test_estimated_sigma_of_a_constant_residual_does_not_grow_with_sample_count(
 @pytest.mark.parametrize("rbf_type", ["Gaussian", "PWL"])
 @pytest.mark.parametrize("der_used", ["1st order", "2nd order"])
 def test_estimated_sigma_of_clean_data_is_not_the_smoothing_bias_of_a_large_lambda(rbf_type, der_used):
-    # At lambda = 1e-2 the residuals of the clean two-RC fit are smoothing bias (sigma 0.25-0.41 Ohm before the
-    # low-bias reference fit); the inductance column 2 pi f must not enter the reference lambda.
+    # At lambda = 1e-2 the residuals of the clean two-RC fit are smoothing bias (sigma 0.25-0.41 Ohm if read from
+    # that fit alone, without the low-bias reference fit); the inductance column 2 pi f must not enter the
+    # reference lambda.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         result = api.run_simple(
@@ -1048,8 +1049,8 @@ def test_a_point_estimate_on_a_smooth_basis_warns_where_the_posterior_is_imprope
 
 @pytest.mark.parametrize(("coeff", "proper"), [(0.3, True), (0.17, False)])
 def test_the_proper_posterior_decision_does_not_depend_on_the_last_bit_of_the_frequencies(coeff, proper):
-    # A basis too broad for the grid has singular values at rounding noise; a rule that read them accepted or
-    # rejected the same spectrum from one last-bit change of its frequencies to the next. On the default grid, 81
+    # A basis too broad for the grid has singular values at rounding noise; a rule that read them would accept or
+    # reject the same spectrum from one last-bit change of its frequencies to the next. On the default grid, 81
     # frequencies give 90 nodes and R_inf.
     entry, rng = zarc_entry(noise=0.05, seed=1), np.random.default_rng(0)
     for trial in range(6):

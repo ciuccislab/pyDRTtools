@@ -36,18 +36,18 @@ from .validation import _as_positive_finite_vector, _validate_positive_scalar, r
 FALLBACK_METHODS, FALLBACK_TARGET = ("GCV", "mGCV", "rGCV", "kf"), "blocked-kf-1se"
 # The selectors that the legacy-grid test of "auto" on the grids tau = 1/(2 pi f) covers (FALLBACK_LEGACY_LOWER_END).
 # On white-noise controls (288 runs on the default grid) GCV, mGCV and rGCV made it fire on 7 of 185 interior
-# selections, all at noise SD 0.001 Ohm, where 2.4.3 fell back as well, and on none at 0.005 to 0.05 Ohm; kf, whose
-# 41-point scan reaches the lower end of 1/f often, on 9 of its 21, six of them at SD 0.02 and 0.05 Ohm (the circuit
-# of C01 at 0.05 Ohm: 1.04e-6 became 3.98e-6). kf keeps the rule of the lower end alone. The verdict of 1/f does not
-# depend on the grid of the run; on extended grids (0, 1.8) and (0, 0) the test fired at SD 0.001 Ohm only as well.
+# selections, all at noise SD 0.001 Ohm, and on none at 0.005 to 0.05 Ohm; kf, whose 41-point scan reaches the
+# lower end of 1/f often, on 9 of its 21, six of them at SD 0.02 and 0.05 Ohm (the circuit of C01 at 0.05 Ohm:
+# 1.04e-6 became 3.98e-6). kf keeps the rule of the lower end alone. The verdict of 1/f does not depend on the grid
+# of the run; on extended grids (0, 1.8) and (0, 0) the test fired at SD 0.001 Ohm only as well.
 LEGACY_LOWER_END_METHODS = ("GCV", "mGCV", "rGCV")
 # What became of a triggered fallback (LambdaSelection.fallback): blocked-kf-1se selected lambda, "auto" refused its
 # larger lambda, or blocked validation could not score the spectrum.
 FALLBACK_USED, FALLBACK_REFUSED, FALLBACK_NOT_APPLICABLE = "used", "refused", "not applicable"
 # What asked blocked-kf-1se (LambdaSelection.fallback_trigger): a selection on the lower end of its interval, or, under
 # "auto" on a grid tau = 1/(2 pi f), an interior GCV, mGCV or rGCV selection whose counterpart on the legacy grid
-# tau = 1/f lies on that end (LEGACY_LOWER_END_METHODS; a stopgap that gives these runs the lambda selection of 2.4.3;
-# see docs/methods/lambda-selection.md).
+# tau = 1/f lies on that end (LEGACY_LOWER_END_METHODS: these selectors are tested for the lower end on the grid
+# whose nodes lie at tau = 1/f; see docs/methods/lambda-selection.md).
 FALLBACK_LOWER_END, FALLBACK_LEGACY_LOWER_END = "lower_end", "legacy_lower_end"
 SCAN_POINTS, QP_SCAN_POINTS, BLOCKED_POINTS_PER_DECADE = 201, 41, 5
 BRENT_OPTIONS = {"maxiter": 2000, "xatol": 1e-8}
@@ -281,8 +281,8 @@ def _blocked_kf_1se(scorer, lower, upper, expansion_factor, max_expansions):
     """
     step = 1.0 / BLOCKED_POINTS_PER_DECADE
     interval_ratio = upper / lower
-    # Both ends can be representable even when their ratio overflows; retain
-    # the ordinary arithmetic so existing grids keep their exact values.
+    # Both ends can be representable even when their ratio overflows; the difference of the logarithms is used
+    # only then, as it can differ from the logarithm of the ratio by roundoff and change the number of points.
     decades = np.log10(interval_ratio) if np.isfinite(interval_ratio) else np.log10(upper) - np.log10(lower)
     grid = np.geomspace(lower, upper, max(2, int(np.ceil(decades / step)) + 1))
     # Extend by expansion_factor, at the grid's own spacing, where the rule touches an end; the tolerance keeps a
@@ -381,9 +381,8 @@ def select_lambda(
         (:data:`LEGACY_LOWER_END_METHODS`; not kf) that is not on the
         lower end is made again with it (same method and interval settings);
         when that selection lies on the lower end, blocked-kf-1se is asked as
-        after a lower-end selection, as 2.4.3 did on its grid. A stopgap: see
-        :data:`FALLBACK_LEGACY_LOWER_END`. When the legacy scores cannot be
-        made, the selection is kept and :attr:`LambdaSelection.note` says why.
+        after a lower-end selection (:data:`FALLBACK_LEGACY_LOWER_END`). When
+        the legacy scores cannot be made, the selection is kept and :attr:`LambdaSelection.note` says why.
 
     Returns
     -------
@@ -628,7 +627,7 @@ def tests_legacy_lower_end(options, frequencies) -> bool:
     spectrum and the selector only, so an extension of the grid does not switch the test off: on
     ``LIB_data.txt`` mGCV selects 2.2e-6 on the default grid and 1.7e-5 with ``tau_extension=(0, 1.8)``, which
     the grid diagnostics may suggest, and both fall back. Grids of ``tau = 1/f``, the legacy grid included, keep
-    the rule of the lower end alone, as 2.4.3 did on them.
+    the rule of the lower end alone.
     """
     return (
         options.cv_type in LEGACY_LOWER_END_METHODS

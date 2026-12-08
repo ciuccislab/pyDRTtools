@@ -1,6 +1,6 @@
 """Independent rejection sampling of a Gaussian truncated to the positive orthant.
 
-Port of MATLAB DRTtools 2.1.3 (``orthant_envelope.m``, ``orthant_proposals.m``
+Port of MATLAB DRTtools (``orthant_envelope.m``, ``orthant_proposals.m``
 and ``sample_orthant_rejection.m``). The target is ``exp(-x' P x / 2 + r' x)``
 on ``x >= 0``.
 

@@ -2,8 +2,8 @@ cff-version: 1.2.0
 message: "If you use pyDRTtools, please cite the software and the papers describing the methods you used."
 type: software
 title: "pyDRTtools"
-version: 2.4.6
-date-released: "2026-12-02"
+version: 2.5.1
+date-released: "2026-12-07"
 abstract: "A Python toolbox to deconvolve the distribution of relaxation times (DRT) from electrochemical impedance spectroscopy data."
 license: MIT
 repository-code: "https://github.com/ciuccislab/pyDRTtools"

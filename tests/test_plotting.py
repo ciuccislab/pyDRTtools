@@ -104,7 +104,7 @@ def _boxcar_entry():
 
 @pytest.mark.parametrize("peak_method", ["separate", "combine"])
 def test_the_peak_plot_shows_the_apex_of_every_fitted_curve(peak_method):
-    """A Gaussian fitted to a boxcar DRT overshoots it; 2.4.1 set the y limit from the DRT alone and clipped it."""
+    """A Gaussian fitted to a boxcar DRT overshoots it; the y limit covers the fitted curves as well as the DRT."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         result = api.run_peak_analysis(

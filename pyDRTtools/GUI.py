@@ -82,7 +82,7 @@ DATA_DEPENDENT_WIDGETS = (
 IMAGINARY_LABELS = {None: "Auto (from header)", "Zpp": "Z'' (signed)", "-Zpp": "-Z'' (positive Nyquist convention)"}
 # The GUI starts at 99%, the level of BayesianOptions and the fixed level of MATLAB DRTtools.
 CREDIBLE_LEVEL_LABELS, GUI_CREDIBLE_LEVEL = {0.95: "95%", 0.99: "99%"}, 0.99
-# The GUI starts at a custom lambda (RidgeOptions.reg_param, as in MATLAB DRTtools and pyDRTtools 0.2), not at the
+# The GUI starts at a custom lambda (RidgeOptions.reg_param, as in MATLAB DRTtools), not at the
 # mGCV of RidgeOptions: an automatic selector can stop at the end of its search interval on some spectra.
 GUI_DEFAULT_CV_TYPE = "custom"
 INDUCTANCE_LABELS = {0: "Fitting w/o Inductance", 1: "Fitting with Inductance", 2: "Discard Inductive Data"}
@@ -233,7 +233,7 @@ def _files_and_folder(paths):
 def _fit_details(box, screen_width, margin=50):
     """Give the details of ``box`` the width of their longest line, at most the screen less ``margin`` each side.
 
-    A message box is as wide as its text, so the version lines of Help > About wrapped in a narrow box that scrolled.
+    A message box is as wide as its text, so the version lines of Help > About would wrap in a narrow box that scrolls.
     """
     text = box.findChild(QtWidgets.QTextEdit)
     metrics = QtGui.QFontMetrics(text.font())
@@ -248,7 +248,7 @@ class _MessageBox(QMessageBox):
     """Message box whose text can break after each path separator; Ctrl+C copies the text without the breaks.
 
     Qt wraps the plain text of a message box only at spaces, and Windows paths have none at their separators, so
-    a long path was cut at the width of the box. macOS and Linux break a path after each ``/`` themselves; there
+    a long path would be cut at the width of the box. macOS and Linux break a path after each ``/`` themselves; there
     :meth:`critical` and :meth:`warning` show the usual boxes.
     """
 
@@ -466,9 +466,9 @@ class Worker(QtCore.QThread):
     """Thread that calls ``function(*args, progress_callback=..., **kwargs)``.
 
     The thread object lives in the window's thread, and the window deletes it. A
-    separate worker object moved to the run thread was destroyed there, where Qt
-    asks for the interpreter lock while it holds a connection lock: a window that
-    held the first and waited for the second at that moment froze for good.
+    separate worker object moved to the run thread would be destroyed there, where
+    Qt asks for the interpreter lock while it holds a connection lock: a window
+    that held the first and waited for the second at that moment would freeze.
 
     Progress events are forwarded through ``progressed``; once ``cancel_requested``
     is set the progress callback returns ``False``, so the run raises

@@ -187,7 +187,7 @@ def test_nearly_singular_precision_gets_bounded_jitter():
 
 
 def test_random_travel_time_keeps_the_moments_of_the_truncated_gaussian():
-    """A travel time drawn independently of the state leaves the target unchanged (MATLAB DRTtools 2.1.3 too)."""
+    """A travel time drawn independently of the state leaves the target unchanged (MATLAB DRTtools too)."""
     cov = np.array([[1.0, -0.5, 0.2], [-0.5, 2.0, 0.6], [0.2, 0.6, 0.8]])
     mean = np.array([0.5, -0.8, 0.3])
     Xs, stats = hmc.generate_tmg(np.linalg.inv(cov), np.linalg.solve(cov, mean), np.ones(3), L=20_000, rng=2,

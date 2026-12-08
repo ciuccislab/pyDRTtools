@@ -25,7 +25,7 @@ short of `1/(2 pi f_max)` and runs 0.8 decades past `1/(2 pi f_min)`.
 ## The default collocation grid
 
 The basis functions of a run sit at its collocation times,
-`SimpleResult.tau`. Since 2.4.4 the default grid of the Simple, Bayesian and
+`SimpleResult.tau`. The default grid of the Simple, Bayesian and
 peak runs is `tau_mode="1/(2pi f)"` with `tau_extension=(0, 0.8)`: one node at each characteristic time
 `1/(2 pi f)`, so the grid starts at `1/(2 pi f_max)`, the fastest time the
 data constrain, and continued by 0.8 decade toward slow times, so it still
@@ -34,9 +34,9 @@ of 101 frequencies over 5 decades it has 117 nodes from `1/(2 pi f_max)` to
 just past `1/f_min` (the 16 steps of 0.05 decade that cover 0.8 decade end
 0.002 decade past it).
 
-Before 2.4.4 the default was the legacy grid, `tau_mode="1/f"` with
-`tau_extension=(0, 0)`: one node at each `1/f`, the default of MATLAB
-DRTtools (`'reciprocal_frequency'`). It stops 0.8 decade short of the
+The legacy grid, `tau_mode="1/f"` with `tau_extension=(0, 0)`, places one
+node at each `1/f`, as the default of MATLAB DRTtools
+(`'reciprocal_frequency'`) does. It stops 0.8 decade short of the
 window the data constrain. A process with its time in that gap, between
 `1/(2 pi f_max)` and `1/f_max`, cannot have its peak where it belongs: a
 DRT with nonnegative coefficients has no maximum before its first basis
@@ -65,7 +65,7 @@ number of basis functions: it moves each of them by 0.8 decade toward fast
 times, so that the grid spans the window the data constrain, and recovers as
 many gap targets as the legacy grid extended by 1.5 decades on each side with
 161. The default extension `(0, 0.8)` adds slow nodes only, so that the
-default grid also reaches as far toward slow times as the legacy grid did;
+default grid also reaches as far toward slow times as the legacy grid does;
 it changes no count. The targets the default grid misses at λ = 1e-3 are the
 weak ones beside a 10 Ω process (0.1 Ω and 0.01 Ω at 2.5 µs) and one merged
 with a neighbour 0.9 decade away; mGCV misses only the 0.01 Ω target and the
@@ -81,8 +81,8 @@ Gaussians) and its error against the target's, and the nearest-maximum ratio.
 On the legacy grid and on `"1/f"`, `(1.5, 1.5)` its statuses agree with all
 80 of the study's own (its case summary); the times agree within one step of
 the dense grid and the catchment resistances within 1e-9 Ω. Of the study's
-120 fits only C07 and C19 under mGCV on the legacy grid differ, as 2.4.4
-refuses their fallback to λ = 1e8
+120 fits only C07 and C19 under mGCV on the legacy grid differ, as
+pyDRTtools refuses their fallback to λ = 1e8
 ([Lower-end fallback](lambda-selection.md#lower-end-fallback)).
 It then prints these counts, by the study's rule (by the nearest maximum in
 parentheses where that differs), with the fits whose fast end is flagged (an
@@ -115,14 +115,7 @@ print(legacy.tau.size, same.tau.size, run_simple(example_eis_path()).tau.size)  
 ```
 
 (`--tau-mode '1/f' --tau-extension 0 0` in `pyDRTtools batch`, **τ = 1/f
-(legacy)** with the extension `0; 0` in the GUI). With the same options as a
-run of 2.4.3 it gives the numbers of that run, with two exceptions: a
-`fallback_on_boundary="auto"` fallback whose `blocked-kf-1se` λ lies on the
-upper end of its widened grid or above `lambda_interval` is now refused
-([Lower-end fallback](lambda-selection.md#lower-end-fallback); Boundary20 C07
-and C19 under mGCV keep 1e-8 instead of 1e8), and a basis too broad for its
-grid, which 2.4.3 refused, now completes with a warning
-([Shape control](rbf.md#shape-control)). The call above runs the API
+(legacy)** with the extension `0; 0` in the GUI). The call above runs the API
 defaults, mGCV with an inductance; the numbers of MATLAB DRTtools at its
 defaults come from its start-up choices, which are those of the GUI:
 `run_simple(path, cv_type="custom", reg_param=1e-3, induct_used=0,
@@ -135,7 +128,7 @@ selected λ can differ, and `R_inf` with it, since the default grid reaches
 the fast end of the window where basis functions trade against `R_inf` (see
 [Grid diagnostics](#grid-diagnostics)).
 
-The Bayesian Hilbert transform keeps the legacy grid as its default: on the
+The Bayesian Hilbert transform uses the legacy grid as its default: on the
 nodes `1/(2 pi f)` it tells a Kramers-Kronig consistent spectrum from an
 inconsistent one much less well (`s_HD` of the real part 0.61 against 0.42
 instead of 0.77 against 0.11 for an exact ZARC and the same spectrum with
@@ -356,7 +349,7 @@ checks its grid and warns with a `CollocationGridWarning`
   nearer end. For example, `Z = 10 + 100 / (1 + i 2 pi f 10**-1.5)` on 8
   frequencies from 1 kHz to 1 Hz, with the basis, penalty and lambda of the
   example below, peaks mid-grid at 0.038 s; two FWHM exceed half the 3-decade
-  span, and without the cap that peak was reported at both ends. At the slow end the regularization
+  span, and without the cap that peak would count at both ends. At the slow end the regularization
   tends to pull a cut-off peak about 0.2 decades inside the grid, which can be
   more than two FWHM, so a missing warning there is not proof.
 
@@ -432,7 +425,7 @@ polarization resistance carried by the basis functions outside the measured
 grid. It raises no warning. On the legacy grid it is `(0, 0)`, and on an
 extended `1/f` grid it is the share that `tau_extension` added. Its
 definition does not follow the grid: on the default grid its fast entry is
-the share between `1/(2 pi f_max)` and `1/f_max`, no longer zero, and its
+the share between `1/(2 pi f_max)` and `1/f_max`, and its
 slow entry the share of the nodes that end just past `1/f_min`. The two
 windows are 0.8 decades apart, so the two fractions can differ widely: a
 relaxation between `1/(2 pi f_max)` and `1/f_max`, recovered on the default
@@ -559,8 +552,7 @@ one decade. When the edge-peak
 warning of the fast end fired already, the comparison's numbers go into that
 warning, before its remedy, and no second warning is raised. A note goes to
 the [run notes](#run-notes). The slow end is reported, never graded: on
-the slow side noise alone moved up to 2.3 % in the interior controls of the
-prototypes.
+the slow side noise alone moves up to 2.3 % in interior control spectra.
 
 On a grid that reaches `1/(2 pi f_max)` (`reaches_band_limit`, see
 [Edge peak](#grid-diagnostics)), such as the default grid, the comparison
@@ -661,7 +653,7 @@ bundled battery spectra are an example: with the default options,
 `tutorial/data/measured/LIB_data.txt` carries 42.7 % of its polarization
 resistance slower than `1/(2 pi f_min)` = 31.8 s (1.8 % slower than
 `1/f_min`), and `LIB_data_2.txt` 66.3 % (7.2 %), at the `blocked-kf-1se` λ
-that the [legacy-grid test](lambda-selection.md#the-legacy-grid-test-of-the-default-grid-a-stopgap)
+that the [legacy-grid test](lambda-selection.md#the-legacy-grid-test-of-the-default-grid)
 of `fallback_on_boundary="auto"` takes; at the interior λ that mGCV selects
 with `fallback_on_boundary=False` the shares are 46.5 % (8.8 %) and 65.5 %
 (16.9 %). On the legacy grid mGCV ends on the lower end of its interval
@@ -685,8 +677,8 @@ DRT is zero to working precision, so that `R_inf` and `L` describe the
 spectrum. The fit itself is not touched. A purely resistive spectrum,
 `Z = 2 Ohm` at every frequency, gives a DRT of rounding noise, about 2e-15 Ohm
 (1e-15 of `|Z|`) on the legacy grid at `lambda = 1e-3`, and 0 on the default
-grid; before the guard the noise raised an edge-peak and an `R_inf`-spread
-warning and a peak note. The weakest DRT of the test suite, Boundary20 C11
+grid; without the guard the noise would raise an edge-peak and an
+`R_inf`-spread warning and a peak note. The weakest DRT of the test suite, Boundary20 C11
 (0.01 Ohm beside 10 Ohm), has a largest `gamma` of 1.09 times its largest
 `|Z|`, nine decades above the guard.
 

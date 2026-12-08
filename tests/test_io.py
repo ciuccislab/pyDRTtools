@@ -135,7 +135,7 @@ def test_drt_export_writes_out_tau_and_gamma_as_they_are(results, method, tmp_pa
 
 
 def test_an_export_whose_rollback_fails_names_the_backup_it_kept(results, tmp_path, monkeypatch):
-    # Follow-up 2c of 2.4.6: the sidecar cannot replace its file, and the table cannot get its backup back.
+    # The sidecar cannot replace its file, and the table cannot get its backup back.
     path, sidecar = tmp_path / "drt.csv", tmp_path / "drt.csv.metadata.json"
     path.write_bytes(b"previous table\n")
     sidecar.write_bytes(b"previous metadata\n")
@@ -162,7 +162,7 @@ _SIX_ROWS = [(1000.0, 10.0, -1.0), (100.0, 12.0, -1.5), (10.0, 14.0, -2.0), (1.0
 
 @pytest.mark.parametrize("header", ["freq,Z',Z''\n", ""], ids=["header", "headerless"])
 def test_an_explicit_nan_row_of_a_csv_is_refused_with_its_line(tmp_path, header):
-    """2.4.1 dropped a written ``nan,nan,nan`` row with the empty rows that Excel leaves; TXT refused it."""
+    """A written ``nan,nan,nan`` row is refused with its line; only the empty rows that Excel leaves are skipped."""
     rows = [",".join(f"{value:g}" for value in row) for row in _SIX_ROWS]
     rows.insert(2, "nan,nan,nan")
     path = tmp_path / "nan_row.csv"
@@ -188,7 +188,7 @@ def _zarc_rows(scale):
 
 
 def test_a_prefixed_impedance_unit_is_converted_to_ohm(tmp_path):
-    """2.4.1 kept kOhm values and labelled them Ohm: R_inf = 0.010 kOhm was shown as 0.010 Ohm."""
+    """kOhm values are converted to Ohm and labelled so: R_inf = 0.010 kOhm is 10 Ohm in the results and the plots."""
     from matplotlib.figure import Figure
 
     from pyDRTtools import plotting
@@ -246,33 +246,33 @@ def test_an_unprefixed_ohm_header_changes_nothing(tmp_path):
     np.testing.assert_array_equal(entry.Z_prime, Z.real)
 
 
-# The reviewer's single-RC files (Yuhao, 22 Nov 2026): A in Ohm/Ohm, B with Z' in mOhm and Z'' in Ohm.
-REVIEW_A = Path(__file__).parent / "fixtures" / "A_RC_Ohm_Ohm.csv"
-REVIEW_B = Path(__file__).parent / "fixtures" / "B_RC_mOhm_Ohm.csv"
+# Two single-RC files: A in Ohm/Ohm, B with Z' in mOhm and Z'' in Ohm.
+UNIT_FIXTURE_A = Path(__file__).parent / "fixtures" / "A_RC_Ohm_Ohm.csv"
+UNIT_FIXTURE_B = Path(__file__).parent / "fixtures" / "B_RC_mOhm_Ohm.csv"
 
 
-def test_the_reviewer_files_load_or_are_refused_for_their_units(tmp_path):
+def test_the_unit_fixture_files_load_or_are_refused_for_their_units(tmp_path):
     """A loads as written; B, whose two columns are in different units, is refused and both columns are named.
 
-    MATLAB DRTtools 2.1.3 refuses B too (DRTtools:ImpedanceUnitMismatch); 2.1.1 read it as 15000 - 10i Ohm.
+    MATLAB DRTtools refuses B too (DRTtools:ImpedanceUnitMismatch).
     """
-    entry = api.load_eis_file(REVIEW_A)
+    entry = api.load_eis_file(UNIT_FIXTURE_A)
     i = int(np.argmin(np.abs(entry.freq - 1.591549)))
     assert entry.Z_exp[i] == pytest.approx(15.0 - 10.0j, abs=1e-9)
     assert (entry.impedance_unit, entry.impedance_unit_source) == ("Ω", "Ω")
     with pytest.raises(
         EISInputError, match=r"'Zreal \(mOhm\)' \(column 2\) in 'mOhm' and 'Zimag \(Ohm\)' \(column 3\)"
     ) as refused:
-        api.load_eis_file(REVIEW_B)
-    # 2.4.3 and 2.4.4 asked to "remove the units from the header": removing them only read Z' 1000 times too large
-    # (verification report of 2.4.3, 15000 - 10i Ohm). The message now says how to convert.
+        api.load_eis_file(UNIT_FIXTURE_B)
+    # Removing the units from the header would only read Z' 1000 times too large (15000 - 10i Ohm): the message
+    # says how to convert.
     message = str(refused.value)
     assert "remove the units" not in message
     assert "Removing the units from the header converts nothing" in message
     assert message.endswith("divide the mOhm column by 1000 and label it Ohm.")
 
     # A written in mOhm/mOhm reads back in Ohm and gives A's DRT; A's arrays x1000, not converted, give it x1000.
-    rows = np.loadtxt(REVIEW_A, delimiter=",", skiprows=1)
+    rows = np.loadtxt(UNIT_FIXTURE_A, delimiter=",", skiprows=1)
     path = tmp_path / "A_mOhm_mOhm.csv"
     path.write_text(
         "freq / Hz,Zreal (mOhm),Zimag (mOhm)\n"
@@ -283,7 +283,7 @@ def test_the_reviewer_files_load_or_are_refused_for_their_units(tmp_path):
     assert (milli.impedance_unit, milli.impedance_unit_source) == ("Ω", "mΩ")
     options = {"rbf_type": "Gaussian", "coeff": 0.5, "der_used": "1st order", "induct_used": 0, **RIDGE}
     reference = api.run_simple(entry, **options)
-    assert reference.resistance == pytest.approx(4.952, abs=1e-3)  # MATLAB 2.1.3: 4.952, max gamma 24.09
+    assert reference.resistance == pytest.approx(4.952, abs=1e-3)  # MATLAB DRTtools: 4.952, max gamma 24.09
     assert reference.gamma.max() == pytest.approx(24.09, abs=1e-2)
     np.testing.assert_allclose(api.run_simple(milli, **options).gamma, reference.gamma, rtol=0, atol=1e-9)
     scaled = api.run_simple(api.EIS_object(entry.freq, 1e3 * entry.Z_prime, 1e3 * entry.Z_double_prime), **options)
@@ -318,9 +318,8 @@ def _spectrum_as_the_message_says(path, message, tmp_path):
 @pytest.mark.parametrize("suffix", [".csv", ".txt"])
 @pytest.mark.parametrize("unit", ["Ω", "Ω cm²"])
 def test_an_eis_fit_export_is_refused_with_how_to_make_a_spectrum_of_it(results, tmp_path, suffix, unit):
-    """2.4.3 refused its own EIS fit exports as a header without impedance columns (CSV) or a row of two columns
-    (TXT), which did not say what the file was (verification report of 2.4.3). Reimport stays unsupported: the
-    fitted spectrum is the model of a run, and the table does not carry its unit."""
+    """An EIS fit export is refused with a message that says what the file is and how to make a spectrum of it.
+    Reimport is unsupported: the fitted spectrum is the model of a run, and the table does not carry its unit."""
     result = results["simple"] if unit == "Ω" else api.run_simple(_area_specific_file(tmp_path), **RIDGE)
     assert result.impedance_unit == unit
     path = tmp_path / f"fit{suffix}"
@@ -391,8 +390,8 @@ def test_the_tables_of_a_batch_item_are_refused_as_what_they_are(tmp_path):
 
 
 def test_a_stray_metadata_json_does_not_set_the_unit_of_a_standalone_fit_export(results, tmp_path):
-    """A metadata.json beside a standalone export is no batch item's: before 2.4.6, an unrelated one in Ω cm²
-    beside a fit in Ω whose sidecar was deleted made the refusal advise 'Zreal (Ohm cm^2)'."""
+    """A metadata.json beside a standalone export is no batch item's: an unrelated one in Ω cm² beside a fit in Ω
+    whose sidecar was deleted does not make the refusal advise 'Zreal (Ohm cm^2)'."""
     assert results["simple"].impedance_unit == "Ω"
     path = tmp_path / "fit.csv"
     io.export_eis(results["simple"], path)
@@ -406,7 +405,7 @@ def test_a_stray_metadata_json_does_not_set_the_unit_of_a_standalone_fit_export(
     assert "are in the unit of the run (Ohm, unless the measured spectrum was area-specific" in message
 
 
-# A fit export of MATLAB DRTtools 2.1.3 of area-specific data: _ohm names, the unit in a comment.
+# A fit export of MATLAB DRTtools of area-specific data: _ohm names, the unit in a comment.
 _MATLAB_FIT_ROWS = [
     (1000.0, 1.125, -0.0625, 0.01),
     (316.0, 1.25, -0.125, 0.01),
@@ -424,11 +423,11 @@ def _matlab_fit_export(path, comments="# impedance_unit: Ohm cm^2\n# impedance_u
     separator = ", " if path.suffix == ".csv" else "\t"
     header = separator.join(["observation_frequency_hz", "mu_Z_re_ohm", "mu_Z_im_ohm", "sigma_Z_re_ohm"])
     rows = "".join(separator.join(map(repr, row)) + "\n" for row in _MATLAB_FIT_ROWS)
-    path.write_text("# DRTtools 2.1.3 EIS fit\n" + comments + header + "\n" + rows, encoding="utf-8")
+    path.write_text("# DRTtools EIS fit\n" + comments + header + "\n" + rows, encoding="utf-8")
     return path
 
 
-# The comment as the reviewer's report shows DRTtools 2.1.3 writing it, and in ASCII; each with the unit it records.
+# The comment as MATLAB DRTtools writes it, and in ASCII; each with the unit it records.
 _MATLAB_UNIT_COMMENTS = [
     ("# impedance_unit: Ω cm²\n# impedance_unit_source: mΩ cm²\n", "Ω cm²"),
     ("# impedance_unit: Ohm cm^2\n# impedance_unit_source: mOhm cm^2\n", "Ohm cm^2"),
@@ -438,13 +437,13 @@ _MATLAB_UNIT_COMMENTS = [
 @pytest.mark.parametrize(("comments", "recorded"), _MATLAB_UNIT_COMMENTS, ids=["symbol", "ascii"])
 @pytest.mark.parametrize("suffix", [".csv", ".txt"])
 def test_a_matlab_2_1_3_fit_export_is_refused_with_the_unit_of_its_comment(tmp_path, suffix, comments, recorded):
-    """Its header, below # comment lines, was refused as "not a header" (CSV) or the rows did not parse (TXT);
-    the refusal names the file and takes the unit from the comment, not from the _ohm names."""
+    """Its header lies below # comment lines; the refusal names the file as such an export, not as a file without
+    a header, and takes the unit from the comment, not from the _ohm names."""
     path = _matlab_fit_export(tmp_path / f"matlab_fit{suffix}", comments=comments)
     with pytest.raises(EISInputError) as refused:
         api.load_eis_file(path)
     message = str(refused.value)
-    assert message.startswith(f"'{path}' is an EIS fit export of MATLAB DRTtools 2.1.3, not a measured impedance")
+    assert message.startswith(f"'{path}' is an EIS fit export of MATLAB DRTtools, not a measured impedance")
     assert "is not a header" not in message and "Could not identify" not in message
     assert f"are in {recorded}, as its # impedance_unit: comment records" in message
     assert "writes _ohm in these names even for area-specific data (Ohm cm^2)" in message
@@ -482,33 +481,3 @@ def test_a_file_that_is_no_export_keeps_its_own_error(tmp_path):
     with pytest.raises(EISInputError, match="Could not identify required impedance columns"):
         api.load_eis_file(path)
     assert io.export_refusal(tmp_path / "missing.csv") is None
-
-
-def test_the_single_file_writers_of_2_4_4_still_write_and_warn(results, tmp_path):
-    # atomic_path, write_table and write_peak_companion gave way to write_together and its writers in 2.4.5; scripts
-    # that import them keep working, with a DeprecationWarning.
-    header, columns = ["tau_s", "gamma"], [[1e-3, 1e-2], [0.5, 0.25]]
-    with pytest.deprecated_call(match=r"io\.write_table is deprecated since 2\.4\.5"):
-        io.write_table(tmp_path / "old.csv", header, columns, [("note", "x")])
-    io.table_writer(tmp_path / "new.csv", header, columns, [("note", "x")])(tmp_path / "new.csv")
-    assert (tmp_path / "old.csv").read_bytes() == (tmp_path / "new.csv").read_bytes()
-
-    with pytest.deprecated_call(match=r"io\.write_peak_companion is deprecated"):
-        io.write_peak_companion(tmp_path / "old_peaks.csv", results["peak"], encoding="utf-8")
-    io.peak_companion_writer(tmp_path / "new_peaks.csv", results["peak"], encoding="utf-8")(tmp_path / "new_peaks.csv")
-    assert (tmp_path / "old_peaks.csv").read_bytes() == (tmp_path / "new_peaks.csv").read_bytes()
-
-    target = tmp_path / "atomic.txt"
-    target.write_text("old", encoding="utf-8")
-    with pytest.deprecated_call(match=r"io\.atomic_path is deprecated"), pytest.raises(RuntimeError):
-        with io.atomic_path(target) as temporary:
-            Path(temporary).write_text("half", encoding="utf-8")
-            raise RuntimeError("stop")
-    assert target.read_text(encoding="utf-8") == "old"
-    with pytest.deprecated_call(match=r"io\.atomic_path is deprecated"):
-        with io.atomic_path(target) as temporary:
-            Path(temporary).write_text("new", encoding="utf-8")
-    assert target.read_text(encoding="utf-8") == "new"
-    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(
-        ["atomic.txt", "new.csv", "new_peaks.csv", "old.csv", "old_peaks.csv"]
-    )

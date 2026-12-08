@@ -17,25 +17,20 @@ extension (`tau_extension`) as well, or the times of a custom grid (`tau_grid`; 
 | `Inverse Quadratic` | `1/(1+u^2)` |
 | `PWL` | piecewise-linear hat functions on the collocation grid |
 
-DRTtools and pyDRTtools 0.2 also had `Inverse Quadric`, `1/sqrt(1+u^2)`, and
-`Cauchy`, `1/(1+abs(u))`. They are not available: selecting one raises
-`OptionError`. Their tails decay so slowly that the forward integral over the
-whole line diverges, and with the integral cut at `ln(tau/tau_m)` = ±50, as
-in 0.2, the fit takes the series resistance into the DRT. On
-`tutorial/data/2ZARC1.csv` (R_inf = 10 Ω, noise 0.05 Ω) both returned
-R_inf = 0, left residuals of 2.4 and 4.3 Ω, and gave a DRT 44 % and 52 % away
-from the exact one, where the bases above are within 9 %.
+The bases `Inverse Quadric`, `1/sqrt(1+u^2)`, and `Cauchy`,
+`1/(1+abs(u))`, are not available: selecting one raises `OptionError`. Their
+tails decay so slowly that the forward integral over the whole line diverges,
+and with the integral cut at `ln(tau/tau_m)` = ±50 the fit takes the series
+resistance into the DRT. On `tutorial/data/2ZARC1.csv` (R_inf = 10 Ω, noise
+0.05 Ω) both would return R_inf = 0, leave residuals of 2.4 and 4.3 Ω, and
+give a DRT 44 % and 52 % away from the exact one, where the bases above are within 9 %.
 
 For `PWL`, `gamma` is the continuous piecewise-linear interpolant of the
 coefficients in `ln tau`, and it is zero outside the collocation grid. Each
 column of the forward matrix `A` is the integral of its hat function against
 the Debye kernel, computed element by element with a 16-point Gauss-Legendre
 rule (an element wider than 1 in `ln tau` is split into equal panels), on
-ascending and descending grids, evenly spaced or not. Versions before 2.4.1
-used a lumped formula instead, the kernel at the node times half the distance
-between its neighbours, which differs from the integral by a few per cent at
-interior nodes and by more at the two end nodes; PWL results therefore differ
-from those of earlier versions.
+ascending and descending grids, evenly spaced or not.
 
 Every basis, PWL included, reports the DRT on the fine output grid `out_tau`,
 in ascending order. `rbf_kernels.basis_matrix(out_tau, tau, epsilon, rbf_type)`
@@ -52,24 +47,22 @@ Gaussian, 9 for `C0 Matern`, 11.5, 13.3 and 14.8 for `C2`, `C4` and
 (`sqrt(99)`). The number of points grows with the span, so the log spacing is
 never coarser than that of the half-decade grid. At the default
 `FWHM Coefficient` 0.5 on ten points per decade the pads are 0.5 decades for
-the Gaussian (unchanged) and 1.30, 0.69, 0.57 and 0.52 decades for
+the Gaussian (the minimum) and 1.30, 0.69, 0.57 and 0.52 decades for
 `C0`, `C2`, `C4` and `C6 Matern`, and 1.0 decade for `Inverse Quadratic`;
 a broader Gaussian (a smaller `coeff` or Shape Factor) gets a wider pad too.
-PWL, zero outside the collocation grid, keeps half a decade. Versions before
-2.4.1 used half a decade for every basis.
+PWL, zero outside the collocation grid, keeps half a decade.
 
 A basis narrower than the grid spacing (a large `coeff`) also adds points:
 the log spacing of `out_tau` is at most a fifth of the basis FWHM
 (`spectrum.MIN_POINTS_PER_FWHM`), up to `spectrum.MAX_OUTPUT_TAU_POINTS`
 (100 000) points with a warning. The default `coeff=0.5` makes the FWHM two
 grid steps, so its ten points per frequency already hold 20 per FWHM and the
-grid is unchanged. 2.4.1 kept `output_tau_density` points per frequency
-whatever the basis: at `coeff=20` they stepped over the Gaussians and the area
-of the returned DRT of a 50 Ω RC came out 23.3 Ω.
+grid is unchanged. With `output_tau_density` points per frequency whatever
+the basis, at `coeff=20` the points would step over the Gaussians and the
+area of the returned DRT of a 50 Ω RC would come out 23.3 Ω.
 
 The forward integral of an RBF runs over the whole line of
-`x = ln(tau/tau_m)`. pyDRTtools 0.2 cut it to `[-50, 50]` for every basis,
-which matters for `Inverse Quadratic` only.
+`x = ln(tau/tau_m)`.
 
 The tails of `Inverse Quadratic` still take up part of the series resistance:
 on the bundled example (R_inf = 10 Ω) it reports 9.57 Ω, where `Gaussian`
@@ -133,7 +126,7 @@ DRTs, raises in every run. An ill-conditioned but proper model only warns.
   `sqrt(pi/2) / epsilon` on its diagonal and couples neighbouring
   coefficients, so the two penalties differ by more than a scale of λ.
   `rbf_kernels.assemble_M_0(tau)`, called without `epsilon` and `rbf_type`,
-  still returns this identity.
+  returns this identity.
 
 `pyDRTtools batch --help` lists `"0th order"`, `"1st order"` and
 `"2nd order"` (`options.DERIVATIVE_OPTIONS`), and the GUI's **Derivative
@@ -153,11 +146,7 @@ the exact integral of the squared slope of the interpolant:
 squared and weighted by the cell of that node, half the sum of the widths of
 its two elements; it approximates the integral of the squared second
 derivative. The same λ therefore smooths alike on a finer, a coarser or an
-uneven grid. Versions before 2.4.1 summed the squared differences without
-these weights (and doubled the two end rows of the second difference): on an
-even grid of spacing `h` the first-order matrix is `h` times the earlier one,
-so a first-order PWL λ of an earlier version corresponds to λ / `h` here
-(`h` = 0.23 at ten points per decade).
+uneven grid.
 
 ## References
 

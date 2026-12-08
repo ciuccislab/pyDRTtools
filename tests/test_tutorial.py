@@ -79,7 +79,7 @@ def printed_counts(callback, events, capsys):
         (3, False, [225, 450, 675, 900]),
         (5, False, [375, 750, 1125, 1500]),
         (1, True, [300]),
-        # A line when a finished chain reaches a new quarter; before, 3 and 5 chains printed only the last line.
+        # In parallel, a line each time the finished chains reach a new quarter, for any number of chains.
         (3, True, [300, 600, 900]),
         (4, True, [300, 600, 900, 1200]),
         (5, True, [600, 900, 1200, 1500]),

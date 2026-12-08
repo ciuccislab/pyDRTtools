@@ -30,7 +30,7 @@ import numpy as np
 
 SOURCE_ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = SOURCE_ROOT / "pyDRTtools" / "example_data" / "1ZARC.csv"
-# Noise-free spectrum on which GCV ends on the lower lambda bound and falls back to blocked-kf-1se.
+# Noise-free spectrum on which GCV ends on the lower lambda bound.
 EXACT = SOURCE_ROOT / "tutorial" / "data" / "1ZARC_exact.csv"
 RUN_TIMEOUT_S = 900
 

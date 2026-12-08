@@ -42,10 +42,10 @@ squares, the three GCV scores are
 
 mGCV is the default. It charges each effective degree of freedom ρ times, so
 it tends to select a larger λ than GCV and smooths more: 5.4e-4 against
-2.2e-4 on the bundled example (5.1e-4 and 2.1e-4 on the legacy grid). GCV, the criterion of 0.2,
-remains available (`cv_type="GCV"`). A Monte Carlo comparison on synthetic
+2.2e-4 on the bundled example (5.1e-4 and 2.1e-4 on the legacy grid). GCV
+is available as `cv_type="GCV"`. A Monte Carlo comparison on synthetic
 spectra, in which GCV under-smoothed noisy spectra with several arcs,
-motivated this default.
+motivates this default.
 
 `blocked-kf-1se` takes the largest λ within one standard error of its
 minimum, so it smooths more again (1e-3 on the bundled example, 6.3e-4 on
@@ -63,7 +63,7 @@ folds assume errors independent from one frequency to the next, so on a
 measured spectrum with correlated errors it can under-regularize inside its
 interval, where no fallback rule sees it: on
 `tutorial/data/measured/LIB_data.txt` it selects 3.25e-8 on the default grid
-(3.21e-8 in 2.4.3 on `1/f`), with a largest γ of 0.111 Ω against 0.019 Ω
+(3.21e-8 on the legacy grid), with a largest γ of 0.111 Ω against 0.019 Ω
 under `blocked-kf-1se`. Blocked validation exists for such spectra: use
 `cv_type="blocked-kf-1se"` there.
 
@@ -100,7 +100,7 @@ or a diffusion tail. `fallback_on_boundary` of `RidgeOptions`,
 
 | `fallback_on_boundary` | A lower-end `GCV`, `mGCV`, `rGCV` or `kf` selection |
 | --- | --- |
-| `"auto"` (default) | is replaced by the `blocked-kf-1se` selection with the same interval settings when that λ is strictly larger and neither on the upper end of its widened grid nor above `lambda_interval`, and kept otherwise, as on a noise-free spectrum that the basis represents; on the default grid, and on every other `tau_extension` of `tau = 1/(2 pi f)`, an interior `GCV`, `mGCV` or `rGCV` selection is tested this way too when the same selector selects the lower end on the legacy grid ([below](#the-legacy-grid-test-of-the-default-grid-a-stopgap)) |
+| `"auto"` (default) | is replaced by the `blocked-kf-1se` selection with the same interval settings when that λ is strictly larger and neither on the upper end of its widened grid nor above `lambda_interval`, and kept otherwise, as on a noise-free spectrum that the basis represents; on the default grid, and on every other `tau_extension` of `tau = 1/(2 pi f)`, an interior `GCV`, `mGCV` or `rGCV` selection is tested this way too when the same selector selects the lower end on the legacy grid ([below](#the-legacy-grid-test-of-the-default-grid)) |
 | `True` | is always replaced by the `blocked-kf-1se` selection, which widens its grid beyond the interval where its rule touches an end |
 | `False` | is kept, with the boundary warning above |
 
@@ -118,7 +118,7 @@ held-out loss); it is empty when none was triggered, and when `"auto"`
 kept the selection because `blocked-kf-1se` found no larger λ.
 `result.lambda_selection.fallback_trigger` says what asked `blocked-kf-1se`:
 `"lower_end"` (the selection lies on the lower end), `"legacy_lower_end"`
-(the [legacy-grid test](#the-legacy-grid-test-of-the-default-grid-a-stopgap)
+(the [legacy-grid test](#the-legacy-grid-test-of-the-default-grid)
 of the default grid and its extensions), or empty when it was not asked. `summary()`, and so the
 `.metadata.json` of exports, holds both.
 
@@ -133,10 +133,10 @@ lower-end selection is kept with its boundary warning, and a second
 its grid and asks to check the grid diagnostics, extend the grid
 (`tau_extension`) or fix λ. On the Boundary20 spectrum C07 (a 10 Ω RC at
 1.6 µs, faster than the first node 10 µs of the `1/f` grid; study options),
-mGCV selects 1e-8 and `blocked-kf-1se` 1e8 on its grid [1e-14, 1e8]: up to
-2.4.3 `"auto"` took 1e8, with a DRT area of 1.9e-5 Ω and a relative
-impedance error of 15.0 %; it now keeps 1e-8, with an area of 3.3 Ω and an
-error of 10.9 %. `True` still takes 1e8. A `blocked-kf-1se` λ inside the
+mGCV selects 1e-8 and `blocked-kf-1se` 1e8 on its grid [1e-14, 1e8]:
+`"auto"` keeps 1e-8, with a DRT area of 3.3 Ω and a relative impedance error
+of 10.9 %; `True` takes 1e8, with an area of 1.9e-5 Ω and an error of
+15.0 %. A `blocked-kf-1se` λ inside the
 interval is used whatever its size: no rule on the size of λ tells a model
 mismatch at the fast end of the grid (6.3 on C06, a 2.5 µs target) from the
 measured spectra below, and the grid diagnostics flag such fits instead.
@@ -195,8 +195,7 @@ The fallback costs far more than the scan it replaces: `blocked-kf-1se`
 solves one nonnegative QP per fold, layout and grid point, so on
 `tutorial/data/measured/LIB_data.txt` an mGCV run that falls back takes about
 9 s on the default grid (8.5 s on the legacy grid) where mGCV alone, with
-`fallback_on_boundary=False`, takes 0.2 s (about 30 s before the warm starts
-below).
+`fallback_on_boundary=False`, takes 0.2 s.
 `"auto"` pays this cost also when it then keeps the lower end, as on
 `1ZARC_exact.csv`; an interior selection costs nothing extra, except on the
 default grid and its extensions (below). Pass `fallback_on_boundary=False` for the fast scan
@@ -211,10 +210,10 @@ grid). With noise, where the selection is interior, the same change moves γ
 by less than 1e-9 Ω on the default grid of `1ZARC.csv` (6e-8 Ω on the legacy
 grid).
 
-### The legacy-grid test of the default grid (a stopgap)
+### The legacy-grid test of the default grid
 
 On the default grid (`tau_mode="1/(2pi f)"` with `tau_extension=(0, 0.8)`,
-no `tau_grid`), and since 2.4.6 on every other `tau_extension` of
+no `tau_grid`), and on every other `tau_extension` of
 `tau_mode="1/(2pi f)"` (below), `fallback_on_boundary="auto"` also tests a `GCV`, `mGCV` or
 `rGCV` selection that is not on the lower end
 (`lambda_selection.LEGACY_LOWER_END_METHODS`; not `kf`, below): the same selector,
@@ -225,10 +224,10 @@ selection, on the grid of the run: its λ is used when it is strictly larger
 than the selection and neither on the upper end of its widened grid nor
 above `lambda_interval`; otherwise the selection is kept, as above. The
 selection and the fit stay on the grid of the run; the legacy grid only
-decides whether to ask. Default runs fall back where 2.4.3, whose grid was
-`1/f`, fell back, to the `blocked-kf-1se` λ of the default grid.
+decides whether to ask. Default runs fall back where a run on the legacy
+grid falls back, to the `blocked-kf-1se` λ of the default grid.
 
-It exists because the default grid hides the case the fallback was made
+It exists because the default grid hides the case the fallback is made
 for. On the legacy grid mGCV runs to the lower end of the bundled battery
 spectra, whose inductive end and diffusion tail the model does not
 describe, and falls back. On the default grid its score has a shallow
@@ -246,29 +245,28 @@ frequency):
 
 A threshold on the distance, the correlation or the ratio that catches the
 batteries also catches low-noise controls. Whether the selector touches the lower end
-on `1/f` is the one test that separates them, and only because it is what
-2.4.3 did. It is a stopgap: a rule that uses the legacy grid as its
-detector, kept until a criterion of the default grid itself replaces it,
-and only for the selectors it separates cleanly. On the controls above (288
-runs on the default grid) GCV, mGCV and rGCV fire on 7 of their 185
-interior selections, all at SD 0.001 Ω, where 2.4.3 fell back too (C01 and
-C03 then take 6.3e-7, C18 keeps its λ), and on none at SD 0.005, 0.02 or
-0.05 Ω. `kf`, whose 41-point scan reaches the lower end of `1/f` often,
-fired on 9 of its 21, six of them at SD 0.02 and 0.05 Ω (the circuit of C01
-at SD 0.05 Ω: 1.04e-6 became 3.98e-6), which was not intended: `kf` makes
-no legacy-grid test and keeps the rule of the lower end alone. On
+on `1/f` is the one test that separates them. The rule uses the legacy
+grid as its detector, and only for the selectors it separates cleanly. On
+the controls above (288 runs on the default grid) GCV, mGCV and rGCV fire on
+7 of their 185 interior selections, all at SD 0.001 Ω, where a run on the
+legacy grid falls back too (C01 and C03 then take 6.3e-7, C18 keeps its λ),
+and on none at SD 0.005, 0.02 or 0.05 Ω. `kf`, whose 41-point scan reaches
+the lower end of `1/f` often, would fire on 9 of its 21, six of them at SD
+0.02 and 0.05 Ω (the circuit of C01 at SD 0.05 Ω: 1.04e-6 would become
+3.98e-6), so `kf` makes no legacy-grid test and keeps the rule of the lower
+end alone. On
 the Boundary20 study under mGCV (study options) the test changes C13 only, from
 5.6e-7 to the `blocked-kf-1se` λ 6.3e-7, whose target is still recovered:
-11 of the 13 gap targets, as before.
+11 of the 13 gap targets, as without the test.
 
 On the battery spectra every selector of the GCV family fires and takes the
 `blocked-kf-1se` λ of the default grid, 4.0e-4 on `data_1.csv`, 1e-3 on
 `LIB_data.txt` and 1e-5 on `LIB_data_2.txt` (largest γ 0.044, 0.019 and
-0.057 Ω; 2.4.3 gave 0.050, 0.023 and 0.055 Ω on `1/f`). `kf`, which the
+0.057 Ω; 0.050, 0.023 and 0.055 Ω on the legacy grid). `kf`, which the
 test does not cover, selects the lower end of the default grid on
-`data_1.csv` and `LIB_data_2.txt`, which falls back as before, and 3.25e-8
-inside the interval on `LIB_data.txt`, which is kept, as 2.4.3 kept its
-3.21e-8 on `1/f` ([above](#lambda-selection)). On the
+`data_1.csv` and `LIB_data_2.txt`, which falls back by the rule of the lower
+end, and 3.25e-8 inside the interval on `LIB_data.txt`, which is kept, as
+the legacy grid keeps its 3.21e-8 ([above](#lambda-selection)). On the
 other bundled spectra, `1ZARC.csv`, `zarc_data.txt`, `negami_data.txt` and
 `2ZARC0.csv` to `2ZARC5.csv`, no selector fires and λ is unchanged.
 
@@ -284,18 +282,18 @@ test either, and always falls back from the lower end only. Grids of
 `tau = 1/f`, the legacy grid included, and a custom `tau_grid` keep the
 rule of the lower end alone.
 
-Since 2.4.6 every extension of the grid `tau = 1/(2 pi f)` makes the test,
-not the default extension alone. Whether a selector touches the lower end
-on `1/f` depends on the spectrum and the selector only, so an extension
-that the grid diagnostics suggest no longer switches the test off. Up to
-2.4.5, mGCV on `LIB_data.txt` kept 1.7e-5 with `tau_extension=(0, 1.8)`
-(the extension suggested on `LIB_data_2.txt`), 59 times below the 1e-3 of
-the default grid, with 9 DRT peaks instead of 6, and 2.4e-6 with `(1, 0.8)`;
-`data_1.csv` kept 2.4e-6 with `(0, 1.8)` instead of 4.0e-4. These runs now
+Every extension of the grid `tau = 1/(2 pi f)` makes the test, not the
+default extension alone. Whether a selector touches the lower end on `1/f`
+depends on the spectrum and the selector only, so an extension that the grid
+diagnostics suggest does not switch the test off. Without the test, mGCV on
+`LIB_data.txt` would keep 1.7e-5 with `tau_extension=(0, 1.8)` (the
+extension suggested on `LIB_data_2.txt`), 59 times below the 1e-3 of the
+default grid, with 9 DRT peaks instead of 6, and 2.4e-6 with `(1, 0.8)`;
+`data_1.csv` would keep 2.4e-6 with `(0, 1.8)` instead of 4.0e-4. These runs
 fall back to the `blocked-kf-1se` λ of their own grid: 2.5e-3 and 1e-3 on
 `LIB_data.txt`, 1.6e-3 on `data_1.csv` and 4.0e-5 on `LIB_data_2.txt` with
 `(0, 1.8)`. On the white-noise controls above (144 runs per grid, GCV,
-mGCV and rGCV) the test fired at SD 0.001 Ω only on `(0, 0)`, `(0, 0.8)` and
+mGCV and rGCV) the test fires at SD 0.001 Ω only on `(0, 0)`, `(0, 0.8)` and
 `(0, 1.8)` alike; on the Boundary20 study under mGCV it changes C13 only on
 `(0, 0)` and `(0, 1.8)` as well (3.7e-7 and 5.8e-7 to 6.3e-7, still
 recovered), and 11 of the 13 gap targets are recovered on each grid.

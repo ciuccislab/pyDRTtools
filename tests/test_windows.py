@@ -44,7 +44,7 @@ def test_export_over_a_file_held_open_raises_export_error(result, tmp_path):
 
 
 def test_export_over_a_sidecar_held_open_keeps_the_previous_pair(result, tmp_path):
-    # Verification report of 2.4.3, page 4: the table held the new fit and the sidecar, held open, the old one.
+    # A sidecar held open fails the whole export: neither the table nor the sidecar takes the new fit.
     path = tmp_path / "drt.csv"
     sidecar = tmp_path / "drt.csv.metadata.json"
     io.export_drt(result, path)
@@ -74,7 +74,7 @@ def writable_afterwards(tmp_path):
 def test_export_over_a_read_only_file_leaves_no_backup_and_says_read_only(
     result, tmp_path, locked, writable_afterwards
 ):
-    # Follow-up 2a of 2.4.6: the backup copied the read-only attribute, so its removal failed and a .<uuid>.bak stayed.
+    # The backup of a read-only file must not keep the attribute, or its removal fails and a .<uuid>.bak stays.
     path = tmp_path / "drt.csv"
     io.export_drt(result, path)
     path.write_bytes(b"previous export\n")
@@ -102,7 +102,7 @@ def peak_result():
 
 
 def test_a_locked_peak_companion_is_named_in_the_error(peak_result, tmp_path):
-    # Follow-up 2b of 2.4.6: the error of the companion named the main table.
+    # The error names the locked companion, not the main table.
     path, companion = tmp_path / "fit.csv", tmp_path / "fit_peaks.csv"
     io.export_drt(peak_result, path)
     previous = {child.name: child.read_bytes() for child in tmp_path.iterdir()}

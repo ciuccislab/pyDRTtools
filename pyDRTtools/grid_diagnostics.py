@@ -443,7 +443,7 @@ def extension_fraction(x, tau, freq, rbf_type) -> tuple[float, float]:
 
     As :func:`extrapolated_fraction`, with the window ``[1/f_max, 1/f_min]``: on the grid ``1/f`` the share that
     ``tau_extension`` added, ``(0, 0)`` on the legacy grid. On the default grid ``1/(2 pi f)`` the fast entry is the
-    share between ``1/(2 pi f_max)`` and ``1/f_max``, no longer zero.
+    share between ``1/(2 pi f_max)`` and ``1/f_max``.
     """
     freq = np.asarray(freq, dtype=float)
     return _fraction_outside(x, tau, rbf_type, 1.0 / freq.max(), 1.0 / freq.min())

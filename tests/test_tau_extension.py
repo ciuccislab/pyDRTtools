@@ -171,7 +171,8 @@ def test_resolve_collocation_tau_follows_the_tau_mode():
 
 
 def test_a_tau_mode_beside_a_tau_grid_is_not_used():
-    # The angular tau_mode is the default since 2.4.4: one passed cannot be told from it, so it no longer raises.
+    # The angular tau_mode is the default: one passed cannot be told from it, so a tau_mode beside a tau_grid does
+    # not raise.
     for method in ("simple", "bayesian", "peak", "bht"):
         for mode in (ANGULAR, "1/(2πf)", "characteristic_time"):
             options = api.build_options(method, tau_grid=[1e-3, 1e-2], tau_mode=mode)
@@ -266,7 +267,7 @@ def test_a_peak_analysis_collocates_at_the_characteristic_relaxation_times(peak_
     assert np.exp(result.component_centers_log_tau[0]) == pytest.approx(1e-6, rel=0.05)
 
 
-# The default grid: 1/(2 pi f), continued 0.8 decades toward slow times (since 2.4.4)
+# The default grid: 1/(2 pi f), continued 0.8 decades toward slow times
 
 DEFAULT_GRID = {"tau_mode": ANGULAR, "tau_extension": (0.0, 0.8)}
 
@@ -368,7 +369,7 @@ def test_the_default_grid_does_not_judge_the_r_inf_spread_of_an_unflagged_run():
 
 def test_on_the_default_grid_a_relaxation_faster_than_1_over_f_max_is_extension_mass():
     # tau_0 = 100 ns lies between 1/(2 pi f_max) = 32 ns and 1/f_max = 200 ns: the default grid holds it, and
-    # extension_fraction keeps its window [1/f_max, 1/f_min], so its fast entry is no longer zero.
+    # extension_fraction keeps its window [1/f_max, 1/f_min], so its fast entry is not zero.
     result = api.run_simple(_spectrum(1e-7), **BASE)
     assert result.extrapolated_fraction == (0.0, 0.0)
     assert result.extension_fraction[0] > 0.9
@@ -521,7 +522,7 @@ def test_tau_grid_and_tau_extension_together_raise_option_error():
 
 
 def test_a_two_point_tau_grid_with_the_pwl_second_derivative_raises_option_error():
-    # The run raised SolverError "PWL M2 discretization requires at least 3 timescales" after loading the data.
+    # Rejected with the options, before the data are loaded and before the solver sees the grid.
     pwl_m2 = dict(rbf_type="PWL", der_used="2nd order", tau_grid=(1e-4, 1e-2))
     message = r"rbf_type='PWL' with der_used='2nd order' needs a tau_grid of at least 3 timescales.*got 2\."
     with pytest.raises(OptionError, match=message):
@@ -1014,7 +1015,7 @@ def test_edge_peaks_counts_an_end_maximum_and_ignores_ripples():
 
 def test_a_central_peak_on_a_sparse_grid_is_not_an_edge_peak():
     # 8 frequencies over 3 decades: two basis FWHM (3.95 in ln tau) exceed half the grid span (3.45), so
-    # without the cap the peak at 10**-1.5 s, mid-grid, was flagged at both ends.
+    # without the cap the peak at 10**-1.5 s, mid-grid, would be flagged at both ends.
     freq = np.logspace(3, 0, 8)
     Z = 10.0 + 100.0 / (1.0 + 1j * 2.0 * np.pi * freq * 10**-1.5)
     with record_warnings() as recorded:
@@ -1303,7 +1304,7 @@ def test_the_default_grid_without_an_edge_peak_has_a_lambda_sensitivity_too():
 def test_the_r_inf_spread_does_not_warn_on_an_unextended_grid_without_a_flagged_end():
     # tau_0 = 100 ns on the unextended 1/(2 pi f) grid (first node 31.8 ns): no edge peak, yet R_inf spreads by
     # 7.3 % of the polarization resistance over the three lambdas. Only an extended or custom grid or a flagged
-    # end judges the spread, as before the solves ran for every run.
+    # end judges the spread.
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         result = api.run_simple(_spectrum(1e-7), **BASE, tau_mode=ANGULAR, tau_extension=(0.0, 0.0))
@@ -1343,7 +1344,7 @@ def test_a_drt_without_peaks_has_no_peak_stability_and_only_the_zero_drt_note():
     sensitivity = result.lambda_sensitivity
     assert sensitivity["peaks"] == ((), (), ())
     assert sensitivity["peak_neighbours"] == sensitivity["peak_shift_decades"] == sensitivity["unstable_peaks"] == ()
-    # Since 2.4.4 a DRT that is zero to working precision says so in one note (before: no note).
+    # A DRT that is zero to working precision says so in one note.
     [note] = result.notes
     assert note.startswith("The DRT is zero to working precision: its largest value, 0 Ohm, is below 1e-09")
 
@@ -1429,7 +1430,8 @@ ZERO_DRT_NOTE = "The DRT is zero to working precision: its largest value, "
 @pytest.mark.parametrize("grid", [{}, LEGACY_GRID], ids=["default", "legacy"])
 def test_a_purely_resistive_spectrum_is_not_diagnosed(grid, caplog):
     # Z = 2 Ohm at every frequency, at the GUI start-up choices: on the legacy grid the DRT is rounding noise of
-    # 2e-15 Ohm, which raised the edge-peak and R_inf-spread warnings and a peak note; on the default grid it is 0.
+    # 2e-15 Ohm, which would raise the edge-peak and R_inf-spread warnings and a peak note if it were judged; on
+    # the default grid it is 0.
     freq = boundary20_spectrum("C01").freq
     entry = EIS_object(freq, np.full(freq.size, 2.0), np.zeros(freq.size))
     with warnings.catch_warnings(record=True) as caught, caplog.at_level("INFO", logger="pyDRTtools.simple_run"):
@@ -1460,7 +1462,7 @@ def test_the_zero_drt_guard_follows_the_scale_of_the_data():
 @pytest.mark.parametrize("grid", [{}, LEGACY_GRID], ids=["default", "legacy"])
 def test_the_weakest_drt_of_the_suite_is_still_diagnosed(grid):
     # Boundary20 C11, 0.01 Ohm beside 10 Ohm: its largest gamma is 1.09 times its largest |Z|, nine decades above
-    # the guard; its peaks are judged and its grid comparison is made, as before.
+    # the guard; its peaks are judged and its grid comparison is made.
     entry = boundary20_spectrum("C11")
     result = api.run_simple(entry, **STUDY_OPTIONS, **GUI_DEFAULT, **grid)
     assert np.max(np.abs(result.gamma)) > 1e8 * grid_diagnostics.ZERO_DRT_FRACTION * np.max(np.abs(entry.Z_exp))
@@ -1674,7 +1676,7 @@ def test_the_grid_comparison_note_and_warning_texts():
         ripple = GridSensitivity(**common, **peak, fast_peak_share=share)
         message = grid_diagnostics.grid_sensitivity_message(ripple, (0.0, 0.8), ANGULAR, band_limit=1e-5)
         assert message.endswith("and it does not warn.")
-    # Short of the band limit the comparison grades and words as before: a peak there may lie past the grid.
+    # Short of the band limit the comparison keeps its usual grading and wording: a peak there may lie past the grid.
     assert "The fastest peak of the DRT" not in grid_diagnostics.grid_sensitivity_message(peaked, (0.0, 0.0))
 
 
@@ -1764,7 +1766,7 @@ def test_compare_grids_spends_one_assembly_and_one_solve_less(monkeypatch):
     counts.update(prepare=0, solve=0)
     api.compare_grids(EXAMPLE, **GUI_DEFAULT)
     # Measured: a run makes 2 assemblies and 4 solves (its own, its grid comparison, lambda / 10 and 10 lambda);
-    # compare_grids made twice that, and its continued run now skips the grid comparison.
+    # compare_grids makes twice that less one of each, as its continued run skips the grid comparison.
     assert single == {"prepare": 2, "solve": 4}
     assert counts == {"prepare": 2 * single["prepare"] - 1, "solve": 2 * single["solve"] - 1}
 

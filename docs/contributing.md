@@ -81,8 +81,6 @@ a lower bound in both files together.
 - Style is ruff's, configured in `pyproject.toml`. E731 and E741 stay disabled
   so that mathematical code keeps its notation.
 
-Add a line to `CHANGELOG.md` for every user-visible change.
-
 ## Releases
 
 The version lives in `pyDRTtools/_version.py`; `CITATION.cff` repeats it with
@@ -92,8 +90,6 @@ build the sdist and the wheel, check them with `twine check` and upload them
 to TestPyPI. Before publishing to PyPI by hand, install the wheel in a fresh
 environment and run `scripts/gui_smoke.py --installed` and the CLI on the
 example data.
-After publishing, remove the clause of `README.md` and
-`docs/installation.md` that says PyPI still serves 0.2.
 
 Before the tag, execute the tutorial notebook with the release code, so that
 its stored outputs and the two figures it writes to `docs/figures/` with

@@ -307,7 +307,7 @@ PAIR_EXPORTS = ["drt", "eis", "figure", "peak"]
 
 @pytest.fixture(scope="module")
 def refits():
-    """The Simple and peak runs of ``results`` at lambda = 0.1 instead of 1e-3, as in the verification report."""
+    """The Simple and peak runs of ``results`` at lambda = 0.1 instead of 1e-3."""
     ridge = {"cv_type": "custom", "reg_param": 0.1}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -352,7 +352,7 @@ def _folder_bytes(folder):
 def test_an_export_that_cannot_replace_its_sidecar_keeps_the_previous_pair(
     results, refits, kind, tmp_path, monkeypatch
 ):
-    # Verification report of 2.4.3, page 4: the CSV held the fit at lambda = 0.1 and the sidecar that at 1e-3.
+    # A sidecar that cannot be replaced fails the export: the CSV must not take the fit at 0.1 beside a sidecar of 1e-3.
     written = _export_pair(kind, results, tmp_path)
     sidecar = written[-1]
     previous = _folder_bytes(tmp_path)
@@ -422,7 +422,7 @@ def test_a_backup_that_cannot_be_put_back_stays_beside_its_target(tmp_path, monk
     kept = [child for child in tmp_path.iterdir() if child.name.endswith(io.BACKUP_SUFFIX)]
     assert [path.read_text() for path in kept] == ["old data\n"]
     assert second.read_text() == "old metadata\n" and len(list(tmp_path.iterdir())) == 3
-    # The error of the file that failed, then the backup that stayed (follow-up 2c of 2.4.6).
+    # The error of the file that failed, then the backup that stayed.
     assert str(caught.value) == f"sidecar The previous {first} is kept as {kept[0]}; rename it back."
 
 
@@ -739,7 +739,7 @@ def test_export_batch_writes_items_summary_and_failures(spectra, tmp_path):
 
 
 def test_a_failed_batch_item_records_the_requested_run_options(spectra, tmp_path, capsys):
-    # Its metadata.json held run_options {"imaginary": null} only.
+    # Its metadata.json holds the requested run options in full, not only {"imaginary": null}.
     first, _, _ = spectra
     title = tmp_path / "title.csv"
     title.write_text("not,a\nspectrum,file\n", encoding="utf-8")
@@ -771,7 +771,7 @@ def test_a_failed_batch_item_records_the_requested_run_options(spectra, tmp_path
 def test_a_series_element_the_fitted_part_does_not_determine_is_exported_as_unknown(
     spectra, tmp_path, data_used, missing, label, fit_columns
 ):
-    # The imaginary part does not determine R_inf, nor the real part a fitted L; 0 was exported before.
+    # The imaginary part does not determine R_inf, nor the real part a fitted L: each is exported as unknown, not 0.
     batch_result = api.run_batch(spectra[0], **FAST, data_used=data_used, induct_used=1)
     fitted = batch_result.items[0].result
     assert np.isnan(getattr(fitted, missing))
@@ -981,7 +981,7 @@ def test_bayesian_and_peak_exports_carry_the_diagnostics_of_their_ridge_run(meth
 
 
 def test_a_bht_export_records_its_own_series_terms(tmp_path):
-    # Its R_inf and L_0 were shown in the window but in no export; the top-level fields stay those of a ridge fit.
+    # Its R_inf and L_0 are recorded in the diagnostics; the top-level fields stay those of a ridge fit.
     result = api.run_bht_consistency(example_subset(), rbf_type="PWL", **LEGACY_GRID)
     io.export_eis(result, tmp_path / "eis.csv")
     metadata = _strict_json(tmp_path / "eis.csv.metadata.json")
@@ -1134,8 +1134,8 @@ def _batch_with_output_encoding(source, tmp_path, encoding):
 
 
 # On Windows, output into a pipe or a file is encoded with the ANSI code page, which has no Greek or CJK letters,
-# and its error handler can be "surrogateescape" rather than "strict": the batch finished, then ended with a
-# UnicodeEncodeError. These two encodings stand for it everywhere.
+# and its error handler can be "surrogateescape" rather than "strict": printing such a letter can raise a
+# UnicodeEncodeError after the batch has finished. These two encodings stand for it everywhere.
 OUTPUT_ENCODINGS = ["ascii", "cp1252:surrogateescape"]
 
 
@@ -1305,7 +1305,7 @@ def _wrong_sign_example(folder):
 
 
 def test_batch_summary_lists_the_warnings_of_a_simple_item(tmp_path):
-    # Failed before 2.4.1: batch_summary.csv had no warnings column outside the Bayesian ones. The example raises no
+    # batch_summary.csv has a warnings column for every method, not only the Bayesian one. The example raises no
     # warning, on the default grid as on the legacy one: its grid comparison is a note there.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -1338,7 +1338,7 @@ def test_batch_summary_lists_a_bayesian_convergence_warning_in_both_columns(tmp_
 
 
 def test_module_cli_names_the_file_of_each_warning_and_counts_them(tmp_path):
-    # Failed before 2.4.1: the warning reached stderr once, as "<frozen runpy>:88: UserWarning: ...", without the file.
+    # Each warning is reported with its file, not once on stderr as "<frozen runpy>:88: UserWarning: ...".
     # On the default grid the example raises no warning: its grid comparison is a note.
     wrong = _wrong_sign_example(tmp_path)
     completed = _run_module(
@@ -1607,12 +1607,12 @@ def test_cli_tau_grid_takes_up_to_2000_finite_timescales():
         ["--si", "1", "2", "a.csv"],
     ],
 )
-def test_cli_space_separated_sigma_n_names_its_removal(monkeypatch, tmp_path, capsys, arguments):
+def test_cli_space_separated_sigma_n_is_refused(monkeypatch, tmp_path, capsys, arguments):
     monkeypatch.setattr(api, "run_batch", lambda *args, **kwargs: pytest.fail("the batch ran"))
     out = tmp_path / "out"
     assert cli.main(["batch", *arguments, "--output-dir", str(out)]) == cli.EXIT_USAGE_ERROR
     err = capsys.readouterr().err
-    assert "input '2' is a number" in err and "'--sigma-n 1,2'" in err and "not available since 2.4.1" in err
+    assert "input '2' is a number" in err and "'--sigma-n 1,2'" in err and "is not available;" in err
     assert not out.exists()
 
 

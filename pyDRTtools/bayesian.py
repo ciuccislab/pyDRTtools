@@ -47,11 +47,11 @@ TINY_LAMBDA = 1e-6
 # The chains start strictly inside gamma >= 0, at the MAP raised by this fraction of the unconstrained marginal sd
 # (bounded by the largest MAP coefficient, see _starts): the MAP lies on the wall gamma = 0 of most coefficients,
 # where trajectories reflect the most. Chains after the first start a further |N(0, 1)| spread higher, so that chains
-# that do not mix disagree and R-hat shows it. As in MATLAB DRTtools 2.1.3, which does not bound the sd.
+# that do not mix disagree and R-hat shows it. As in MATLAB DRTtools, which does not bound the sd.
 START_SD_FRACTION = 0.1
 # sampler="auto": the orthant rejection envelope is used when at least PILOT_MIN_ACCEPTED of PILOT_PROPOSALS pilot
 # proposals are accepted. The pilot draws from its own fixed stream, so the choice depends on the fit only and the
-# stream of the run's seed is left untouched; its draws are discarded. As in MATLAB DRTtools 2.1.3.
+# stream of the run's seed is left untouched; its draws are discarded. As in MATLAB DRTtools.
 PILOT_PROPOSALS = 256
 PILOT_MIN_ACCEPTED = 8
 PILOT_SEED = 0
@@ -113,8 +113,8 @@ def _starts(x, sd):
 def _sampling_target(simple):
     """Return the gamma precision and linear term given the MAP series L/R, and the start of the first chain.
 
-    2.4.1 started every chain at the MAP floored at 1e-10, on the walls of most coefficients, where the
-    trajectories reflect the most; see :func:`_starts`.
+    The start lies strictly inside gamma >= 0, off the wall gamma = 0 on which most MAP coefficients lie and where
+    the trajectories reflect the most; see :func:`_starts`.
     """
     Q, r, x, sd = _sampling_problem(simple)
     return Q, r, _starts(x, sd)[0]

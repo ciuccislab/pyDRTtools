@@ -194,7 +194,7 @@ def test_recovery_scales_with_the_impedance_amplitude(scale):
     np.testing.assert_array_equal(scaled.out_tau, baseline.out_tau)
     assert baseline.N_RL == 2
     budget = _coefficient_budgets(baseline)
-    assert np.max(budget[2:]) < 1e-6 * np.max(baseline.x)  # six orders below the 2 % that this test once allowed
+    assert np.max(budget[2:]) < 1e-6 * np.max(baseline.x)  # the budget is a meaningful bound, far below x
     np.testing.assert_array_less(np.abs(scaled.x - scale * baseline.x), scale * budget[2:])
     assert abs(scaled.inductance - scale * baseline.inductance) <= scale * budget[0]
     assert abs(scaled.resistance - scale * baseline.resistance) <= scale * budget[1]

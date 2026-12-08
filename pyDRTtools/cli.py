@@ -84,7 +84,7 @@ _RUN_FLAGS = (
         "tau_mode",
         str,
         f"collocation basis grid: {_listed(TAU_MODE_OPTIONS)} (default {RidgeOptions.tau_mode}; '1/f' with "
-        "--tau-extension 0 0 is the legacy grid of pyDRTtools 2.4.3 and MATLAB DRTtools, and the default of the "
+        "--tau-extension 0 0 is the legacy grid, as in MATLAB DRTtools, and the default of the "
         "Hilbert transform)",
     ),
     ("--chains", "n_chains", int, "Bayesian: independent chains"),
@@ -261,15 +261,15 @@ def _writable_folder(path):
 
 
 def _reject_spaced_sigma_n(inputs):
-    """Name the removed form ``--sigma-n 1 2``, whose second number argparse takes for an input file."""
+    """Refuse the form ``--sigma-n 1 2``, whose second number argparse takes for an input file, by name."""
     for name in inputs:
         try:
             float(name)
         except ValueError:
             continue
         raise OptionError(
-            f"input {name!r} is a number: the space-separated form '--sigma-n SIGMA_RE SIGMA_IM' is not available "
-            "since 2.4.1; separate the two sigmas with a comma, as in '--sigma-n 1,2'."
+            f"input {name!r} is a number: the space-separated form '--sigma-n SIGMA_RE SIGMA_IM' is not available; "
+            "separate the two sigmas with a comma, as in '--sigma-n 1,2'."
         )
 
 
@@ -364,8 +364,8 @@ def _tolerant_output():
     """Print what the output encoding cannot hold as escapes instead of failing.
 
     On Windows, output into a pipe or a file is encoded with the ANSI code page (cp1252 in Western Europe), which
-    has no Greek or CJK letters: a file name with one, or a warning that writes a unit with the symbol Omega, ended a finished
-    batch with a UnicodeEncodeError. Such a stream may have the handler "surrogateescape" rather than "strict";
+    has no Greek or CJK letters: a file name with one, or a warning that writes a unit with the symbol Omega,
+    would end a finished batch with a UnicodeEncodeError. Such a stream may have the handler "surrogateescape" rather than "strict";
     both raise on these letters, so every handler that can raise is replaced.
     """
     for stream in (sys.stdout, sys.stderr):

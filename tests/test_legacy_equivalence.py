@@ -1,9 +1,9 @@
-"""Equivalence with the original legacy code: the GCV-family scores and optima, and the HMC credible band.
+"""Equivalence with the reference implementation: the GCV-family scores and optima, and the HMC credible band.
 
-The GCV-family score functions below are the legacy implementation, verbatim.
-The band reference (20,000 retained legacy-HMC draws on the current 1ZARC
-target) is written by ``python scripts/compare_legacy.py``. Every run uses the
-legacy collocation grid ``1/f`` (``LEGACY_GRID``), the default of the legacy code.
+The GCV-family score functions below are those of the reference implementation, verbatim.
+The band reference (20,000 retained draws of the reference HMC sampler on the current 1ZARC
+target) is stored in ``tests/golden/legacy/hmc_band_1ZARC.npz``. Every run uses the
+legacy collocation grid ``1/f`` (``LEGACY_GRID``), the grid of the reference implementation.
 """
 
 import warnings
@@ -20,7 +20,7 @@ from pyDRTtools import api, bayesian, linalg_utils
 from pyDRTtools.lambda_scores import LambdaScorer
 from pyDRTtools.options import LEGACY_GRID, BayesianOptions
 
-# legacy-HMC band of the 1ZARC target with the GCV ridge, from scripts/compare_legacy.py
+# reference HMC band of the 1ZARC target with the GCV ridge
 REFERENCE = ROOT / "tests" / "golden" / "legacy" / "hmc_band_1ZARC.npz"
 BURN_IN = 501
 GIBBS_SWEEPS, GIBBS_THIN = 1_000_000, 100
@@ -129,7 +129,7 @@ def _assert_band_agrees(lower, upper, lower_se, upper_se):
 def test_hmc_band_matches_legacy_hmc():
     with warnings.catch_warnings():
         warnings.simplefilter("error", RuntimeWarning)
-        # The legacy sampler never caps the reflections of a trajectory; the default cap rejects a quarter of them here.
+        # The reference sampler never caps the reflections of a trajectory; the default cap would reject a quarter here.
         result = api.run_bayesian(
             EXAMPLE,
             cv_type="GCV",

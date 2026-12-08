@@ -85,7 +85,7 @@ def apply_light_palette(root, keep):
     """Give ``root`` and the widgets below it, except ``keep`` and its children, Qt's standard light palette.
 
     The stylesheet sets light backgrounds and leaves the text colours to the palette: with the palette of a
-    desktop in dark mode, labels, entries and combo boxes were white on white. The palette is set on every
+    desktop in dark mode, labels, entries and combo boxes would be white on white. The palette is set on every
     widget, since a stylesheet stops its inheritance and macOS has palettes of its own for some widget classes.
     """
     palette = QtWidgets.QStyleFactory.create("Fusion").standardPalette()

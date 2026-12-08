@@ -194,7 +194,8 @@ def test_the_window_sets_its_own_font_and_leaves_the_application_font_alone(app)
 
 
 def test_the_window_keeps_dark_text_on_light_backgrounds_when_the_desktop_is_in_dark_mode(app):
-    # The stylesheet's backgrounds are light: with the white text of macOS in Dark Mode the form was white on white.
+    # The stylesheet's backgrounds are light: with the white text of macOS in Dark Mode the form would be white on
+    # white.
     original, dark = app.palette(), QtGui.QPalette(QtGui.QColor("#323232"))
     text_roles = (QtGui.QPalette.WindowText, QtGui.QPalette.Text, QtGui.QPalette.ButtonText)
     try:
@@ -285,7 +286,7 @@ def test_window_starts_with_canonical_defaults_and_data_actions_disabled(window)
     assert ui.reg_param_entry.isEnabled()  # 'custom' uses the entered lambda
     assert float(ui.reg_param_entry.text()) == pyDRTtools.options.RidgeOptions().reg_param == 1e-3
     assert ui.window_markers_choice.currentData() == GUI.GUI_DEFAULT_WINDOW_MARKERS == "1/(2pi f)"
-    # The default grid since 2.4.4: 1/(2 pi f), continued 0.8 decades toward slow times.
+    # The default grid: 1/(2 pi f), continued 0.8 decades toward slow times.
     assert ui.tau_mode_choice.currentData() == pyDRTtools.options.RidgeOptions().tau_mode == "1/(2pi f)"
     assert ui.tau_mode_choice.currentText() == "τ = 1/(2πf)"
     assert ui.tau_extension_entry.text() == "0; 0.8"
@@ -379,7 +380,7 @@ def test_a_relabelled_entry_sends_its_unchanged_option_value(window, combo, text
 
 @pytest.mark.parametrize("size", [(1320, 900), (1, 1)], ids=["start-up", "minimum"])
 def test_every_button_shows_its_whole_label(app, window, size):
-    # The three run buttons in one row were wider together than the left panel; the row wraps instead.
+    # The three run buttons in one row are wider together than the left panel, so the row wraps.
     if not QtGui.QFontDatabase().families():  # Qt's offscreen platform on Windows without QT_QPA_FONTDIR
         pytest.skip("Qt found no fonts, so the widget sizes mean nothing")
     window.resize(*size)
@@ -482,7 +483,7 @@ def test_a_signed_imaginary_column_contradicting_the_header_is_refused_in_the_wo
 
 
 def test_a_refused_change_of_the_imaginary_column_puts_the_menu_back_and_keeps_the_data(app, window, dialogs, tmp_path):
-    # The menu was read only at import: a fit after the change used the -Z'' reading under "Z'' (signed)".
+    # A refused change puts the menu back, so the menu always names the reading that the data and the fit use.
     entry, path = _minus_zpp_header_file(tmp_path)
     loaded(app, window, dialogs, str(path))
     choose(window.ui.lambda_choice, "custom")
@@ -576,7 +577,7 @@ def test_file_dialog_paths_are_shown_with_native_separators(app, window, dialogs
 
 
 def test_import_status_names_the_file_before_its_folder(app, window, dialogs, tmp_path):
-    # The status bar cuts a long message at its end: below a folder of 180 characters the file name was lost.
+    # The status bar cuts a long message at its end: the file name comes first, so a long folder cannot hide it.
     folder = tmp_path / "a folder"
     folder.mkdir()
     (folder / "spectrum.csv").write_bytes(pyDRTtools.example_eis_path().read_bytes())
@@ -895,7 +896,7 @@ def runs_started(monkeypatch, window):
 def test_a_decimal_comma_in_a_pair_field_opens_a_dialog_and_starts_no_run(
     app, window, dialogs, monkeypatch, entry, text
 ):
-    """A comma is no pair separator: '1,5e-3' was the pair (1, 0.005) and '0,5' an extension of (0, 5) decades."""
+    """A comma is no pair separator: '1,5e-3' is not read as the pair (1, 0.005), nor '0,5' as (0, 5) decades."""
     loaded(app, window, dialogs)
     ui = window.ui
     ui.sigma_n_externally_justified.setChecked(True)
@@ -935,7 +936,7 @@ def test_shape_control_shows_the_value_typed_for_a_mode_again(app, window, dialo
         for mode in ("Shape Factor", "FWHM Coefficient"):
             choose(ui.shape_control_choice, mode)
             shown.append(ui.shape_value_entry.text())
-    assert shown[1::2] == ["0.5", "0.5"] and shown[0] == shown[2]  # was '0.499999999999999' from the 15-digit text
+    assert shown[1::2] == ["0.5", "0.5"] and shown[0] == shown[2]  # not '0.499999999999999' (15-digit text)
     # The Shape Factor shown in between is written with repr, so it converts back to exactly 0.5.
     tau, rbf_type = window._collocation_tau(), ui.discre_choice.currentData()
     epsilon = rbf_kernels.compute_epsilon(tau, float(shown[0]), rbf_type, "Shape Factor")
@@ -953,7 +954,7 @@ def test_the_tau_mode_reaches_every_run_and_the_envelope_scan(
     ui.tau_extension_entry.setText(text)
     epsilon = ui.effective_epsilon_entry.text()
     choose(ui.tau_mode_choice, "1/(2pi f)")
-    ui.tau_extension_entry.setText(text)  # 0; 0, the extension of 1/f, became 0; 0.8 with the default grid
+    ui.tau_extension_entry.setText(text)  # 0; 0, the extension of 1/f, becomes 0; 0.8 with the default grid
     assert ui.effective_epsilon_entry.text() == epsilon  # 1/(2pi f) shifts the grid; its log step stays
     # 1/(2pi f) is the default tau_mode and is not sent; neither extension is the default one.
     grid = {"tau_mode": None, "tau_extension": extension}
@@ -1381,7 +1382,7 @@ def test_bayesian_run_shows_the_band_and_its_details(app, window, dialogs, tmp_p
 
 
 def test_a_bayesian_run_on_a_sharp_spectrum_names_the_rejection_sampler(app, window, dialogs):
-    """The reviewer's sharp single RC: the default sampler takes the orthant rejection envelope there."""
+    """A sharp single RC: the default sampler takes the orthant rejection envelope there."""
     loaded(app, window, dialogs, str(ROOT / "tests" / "fixtures" / "A_RC_Ohm_Ohm.csv"))
     ui = window.ui
     choose(ui.discre_choice, "Gaussian")
@@ -1463,12 +1464,12 @@ def test_cancel_is_disabled_once_the_result_has_arrived(app, window, dialogs, mo
     # The example's noise makes small peaks that move with lambda: one run note of the peak stability, no warning.
     [note] = result.notes
     assert note.startswith("Lambda sensitivity: ")
-    # The summary stays, with a pointer to the notes (it used to be replaced by "completed with notes - see Details.").
+    # The summary stays, with a pointer to the notes.
     assert window.statusBar().currentMessage() == "Simple DRT run completed. lambda = 0.001 (custom); notes in Details."
 
 
 def test_showing_a_result_leaves_the_actions_disabled_until_the_worker_has_retired(app, window, dialogs, monkeypatch):
-    # The run and export buttons were enabled again while the thread of the run was still registered.
+    # The run and export buttons stay disabled while the thread of the run is still registered.
     loaded(app, window, dialogs)
     choose(window.ui.lambda_choice, "custom")
     states, finished = [], GUI.GUI._worker_finished
@@ -1564,7 +1565,7 @@ def test_a_peak_run_lists_its_peaks_in_the_details_and_the_status_bar(app, windo
 
 @pytest.mark.parametrize("reason", ["", "planned fallback"])
 def test_a_lambda_at_the_end_of_the_search_interval_says_so_in_lambda_used(app, window, dialogs, monkeypatch, reason):
-    # "1e-08 (mGCV)" read as an interior optimum of mGCV; a clip to the search interval must say it is one.
+    # "1e-08 (mGCV)" would read as an interior optimum of mGCV; a clip to the search interval says it is one.
     loaded(app, window, dialogs)
     choose(window.ui.lambda_choice, "mGCV")
     real = _simple_executor()
@@ -1608,8 +1609,7 @@ def test_run_warnings_are_listed_in_the_details(app, window, dialogs, monkeypatc
     run(app, window, window.simple_run_callback)
     window.show_details()
     assert "ridge system is ill-conditioned" in dialogs["shown"][-1][1]
-    # The summary stays (it used to be replaced by "completed with warnings - see Details."); the example's run also
-    # has its peak-stability note.
+    # The summary stays, with a pointer to the details; the example's run also has its peak-stability note.
     assert window.statusBar().currentMessage() == (
         "Simple DRT run completed. lambda = 0.001 (custom); warnings and notes in Details."
     )
@@ -1671,7 +1671,8 @@ def test_a_warning_of_the_gui_thread_during_a_run_is_not_listed_in_its_details(a
 def test_a_run_thread_has_the_stack_of_a_python_thread(app, window, dialogs, monkeypatch):
     """A QThread starts with the platform's default stack, 512 KiB on macOS, and an OpenBLAS solve overflows it.
 
-    With NumPy 1.26 (OpenBLAS) every Simple run ended the GUI with a bus error; a Python thread has 16 MiB there.
+    With NumPy 1.26 (OpenBLAS) a Simple run on such a stack ends the GUI with a bus error; a Python thread has
+    16 MiB there.
     """
     loaded(app, window, dialogs)
     real, stacks = _simple_executor(), []
@@ -1725,7 +1726,7 @@ def test_the_details_list_the_notes_of_the_run(app, window, dialogs):
 
 def test_a_bayesian_run_that_cannot_sample_reports_it_and_keeps_the_map(app, window, dialogs):
     loaded(app, window, dialogs, str(ROOT / "tutorial" / "data" / "1ZARC_exact.csv"))
-    # A tiny lambda on noise-free data, as the blocked-kf-1se fallback selected there: every trajectory is stuck.
+    # A tiny lambda on noise-free data, as the blocked-kf-1se fallback selects there: every trajectory is stuck.
     choose(window.ui.lambda_choice, "custom")
     window.ui.reg_param_entry.setText("1e-12")
     window.ui.bayesian_chains_entry.setText("2")
@@ -2005,7 +2006,7 @@ def test_exports_of_every_type(app, window, dialogs, tmp_path):
 
 
 def test_an_export_name_with_a_dot_gets_the_suffix_of_the_selected_filter(app, window, dialogs, tmp_path):
-    # "LFP_0.5C" names no file type: its ".5C" was taken for one, and the export refused the path.
+    # "LFP_0.5C" names no file type: its ".5C" is not taken for one, and the export appends the suffix of the filter.
     loaded(app, window, dialogs)
     choose(window.ui.lambda_choice, "custom")
     run(app, window, window.simple_run_callback)
@@ -2078,7 +2079,7 @@ def test_envelope_suggestion_applies_a_custom_lambda_only_on_apply(app, window, 
 
 
 def test_the_envelope_button_at_start_up_suggests_what_the_default_call_suggests(app, window, dialogs):
-    # The button scans at the 99 % of the window; the function's default was 95 % (0.00681 on the example).
+    # The button scans at the 99 % of the window, which is also the function's default.
     loaded(app, window, dialogs)
     dialogs["answer"] = QMessageBox.Apply
     window.envelope_suggest_callback()
@@ -2245,7 +2246,7 @@ def test_window_can_shrink_to_what_its_contents_need(app, window):
 
 
 def test_a_run_at_the_minimum_height_does_not_grow_the_window(app, window, dialogs):
-    # Cancel takes the place of the run buttons; as a row of its own it raised the window by 23 to 30 px.
+    # Cancel takes the place of the run buttons; as a row of its own it would raise the window by 23 to 30 px.
     loaded(app, window, dialogs)
     window.resize(1, 1)
     app.processEvents()
@@ -2267,7 +2268,7 @@ LONG_PATH_TEXT = f"No such file or directory: '{LONG_PATH}'."
 
 
 def test_a_message_box_breaks_a_path_after_its_separators_and_copies_it_plain(app):
-    # Qt wraps the plain text of a message box only at spaces; on Windows a long path was cut.
+    # Qt wraps the plain text of a message box only at spaces; on Windows a long path would be cut.
     box = GUI._MessageBox(QMessageBox.Critical, "Import Error", LONG_PATH_TEXT, None)
     assert box.text() == LONG_PATH_TEXT.replace("\\", "\\\u200b")
     QtWidgets.QApplication.clipboard().clear()
@@ -2302,15 +2303,15 @@ def test_plot_fills_the_canvas_after_a_resize_event_with_an_outdated_size(app, w
 
 
 def test_known_sigma_field_has_a_row_of_its_own(window):
-    # Beside its label the field was narrower than its placeholder at window widths from 1030 to 1075.
+    # Beside its label the field would be narrower than its placeholder at window widths from 1030 to 1075.
     form = window.ui.settings_box.layout()
     for name in ("sigma_n_label", "sigma_n_controls"):
         assert form.getWidgetPosition(getattr(window.ui, name))[1] == QtWidgets.QFormLayout.SpanningRole
 
 
 def test_known_sigma_label_follows_the_unit_the_value_is_read_in(app, window, dialogs, tmp_path):
-    """The runs read Known σ_n in the unit of the spectrum, after the conversion of the import; the label said Ohm
-    while R_inf read Ohm cm² (verification report of 2.4.3)."""
+    """The runs read Known σ_n in the unit of the spectrum, after the conversion of the import, and the label
+    names that unit, as the R_inf label does."""
     ui = window.ui
     assert ui.sigma_n_label.text() == "Known σ_n / Ohm"  # before an import
     example = api.load_eis_file(EXAMPLE)
@@ -2597,7 +2598,7 @@ def _fast_edge_file(tmp_path):
 
 @pytest.mark.filterwarnings("ignore::pyDRTtools.grid_diagnostics.CollocationGridWarning")
 def test_an_edge_peak_offers_to_extend_the_grid_and_run_again(app, window, dialogs, tmp_path):
-    """Zilong's question: the grid is never extended by itself, but one click fills the proposed extension."""
+    """The grid is never extended by itself, but one click fills the proposed extension."""
     loaded(app, window, dialogs, _fast_edge_file(tmp_path))
     ui = window.ui
     # The legacy grid, set explicitly: its fast end is extended to reach 1/(2 pi f_max), 0.8 decades.

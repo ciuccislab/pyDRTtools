@@ -66,7 +66,7 @@ _LAZY_EXPORTS = {
         "api",
     ),
     "example_eis_path": "io",
-    # The options of the 2.4.3 collocation grid: run_simple(path, **LEGACY_GRID) gives the numbers of 2.4.3 back.
+    # The options of the legacy grid (nodes at tau = 1/f, as in MATLAB DRTtools): run_simple(path, **LEGACY_GRID).
     "LEGACY_GRID": "options",
     "ProgressEvent": "progress",
 }

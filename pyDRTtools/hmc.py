@@ -31,7 +31,7 @@ _CONSTRAINT_TOL = 1e-10
 # A sampler that accepts at least half its trajectories rejects 20 in a row
 # with probability <= 0.5**20 < 1e-6, so 20 straight rejections from the start
 # mean the chain cannot move. At ~0.14 s per capped trajectory this fails in
-# ~3 s instead of minutes.
+# ~3 s rather than after minutes of capped trajectories.
 STUCK_AFTER = 20
 
 # Warmup halves the trajectory time after this many consecutive rejections, down to MIN_TRAJECTORY_TIME.
@@ -41,8 +41,8 @@ MIN_TRAJECTORY_TIME = math.pi / 64.0
 # The mixing check of a chain (``mixing_check``): after its first MIXING_CHECK_AFTER trajectories (all of them in a
 # shorter chain), a chain of which more than half reached the reflection cap, or fewer than MIXING_MIN_MOVES per 100
 # moved, stops. Such a chain would hardly mix, at the full cost of the cap for most transitions: on a sharp single-RC
-# spectrum at a small lambda, pyDRTtools 2.4.1 ran 4 x 750 such transitions (cap 10 000) and returned R-hat 2.56 and
-# a bulk ESS of 5. As in MATLAB DRTtools 2.1.3, which checks after 100.
+# spectrum at a small lambda, 4 x 750 such transitions (cap 10 000) give R-hat 2.56 and a bulk ESS of 5. MATLAB
+# DRTtools checks after 100 as well.
 MIXING_CHECK_AFTER = 100
 MIXING_MIN_MOVES = 5
 
@@ -175,8 +175,8 @@ def generate_tmg(
         from it stops sampling.
     stuck_after : int, optional
         Raise :class:`HMCStuckError` when no trajectory was accepted and the
-        last ``stuck_after`` were rejected at a trajectory time that warmup can
-        no longer shorten.
+        last ``stuck_after`` were rejected at the shortest trajectory time that
+        warmup allows.
     burn_in : int, default=0
         Warmup trajectories. During warmup, every ``ADAPT_AFTER`` consecutive
         rejections halve the trajectory time, down to ``MIN_TRAJECTORY_TIME``.

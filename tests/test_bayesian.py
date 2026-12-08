@@ -1,4 +1,4 @@
-"""Bayesian runner: band, diagnostics, seeding, parallel chains, cancellation and the legacy entry point."""
+"""Bayesian runner: band, diagnostics, seeding, parallel chains, cancellation and the options it refuses."""
 
 import concurrent.futures.process
 import os
@@ -246,8 +246,8 @@ def test_parallel_cancellation_does_not_wait_for_a_chain_to_finish():
 
 @pytest.mark.parametrize("source", ["file", "stdin"])
 def test_parallel_chains_that_cannot_start_their_processes_run_sequentially_and_say_so(tmp_path, source):
-    # A script without the __main__ guard used to run again, whole, in every worker; one read from standard
-    # input failed with a SolverError about a terminated process pool.
+    # A script without the __main__ guard would run again, whole, in every worker, and one read from standard
+    # input would fail with a SolverError about a terminated process pool: the chains run sequentially instead.
     out = tmp_path / "draws.npy"
     code = (
         "import numpy as np\nfrom pyDRTtools import api\n"
@@ -285,8 +285,8 @@ def test_parallel_chains_that_cannot_start_their_processes_run_sequentially_and_
 def test_parallel_chains_whose_processes_the_system_refuses_run_sequentially_and_name_the_error(
     monkeypatch, hmc_result, stage, error
 ):
-    # With a temporary folder whose path is longer than a socket address, the first worker process failed to
-    # start with an OSError, which ended the run: the GUI and `pyDRTtools batch` could not sample at all.
+    # With a temporary folder whose path is longer than a socket address, the first worker process fails to
+    # start with an OSError; the chains then run sequentially, so the GUI and `pyDRTtools batch` still sample.
     def refused(*args, **kwargs):
         raise error
 
@@ -504,14 +504,14 @@ def test_rows_with_a_subnormal_basis_are_left_out_of_r_hat_and_ess():
 
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")
 def test_the_example_at_one_milliohm_samples_with_a_narrow_basis():
-    # Failed with "The chains did not move: R-hat inf, bulk ESS 0" on the subnormal rows.
+    # The subnormal rows must not make the run report "The chains did not move: R-hat inf, bulk ESS 0".
     result = api.run_bayesian(_scaled_example(), coeff=3.5, NMC_sample=60, burn_in=30, n_chains=2, seed=11)
     d = result.diagnostics
     assert np.isfinite(d["rhat_max"]) and d["ess_bulk_min"] > 0.0 and d["negligible_rows"] > 6
     assert np.all(result.lower_bound >= 0.0)
 
 
-def test_the_stuck_advice_does_not_point_to_the_removed_gibbs_sampler():
+def test_the_stuck_advice_does_not_point_to_a_gibbs_sampler():
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         simple = api.run_simple(EXAMPLE, coeff=0.3)
@@ -519,19 +519,19 @@ def test_the_stuck_advice_does_not_point_to_the_removed_gibbs_sampler():
     assert "gibbs" not in text.lower() and "does not mix" not in text
 
 
-def test_the_removed_gibbs_sampler_names_its_removal_and_the_others_are_accepted():
+def test_the_gibbs_sampler_is_refused_and_the_others_are_accepted():
     for build in (api.BayesianOptions, api.BayesianOptions.build):
-        with pytest.raises(OptionError, match="sampler='gibbs' is not available since 2.4.1"):
+        with pytest.raises(OptionError, match="sampler='gibbs' is not available:"):
             build(sampler="gibbs")
         assert [build(sampler=name).sampler for name in ("auto", "rejection", "hmc")] == ["auto", "rejection", "hmc"]
-    with pytest.raises(OptionError, match="sampler='gibbs' is not available since 2.4.1"):
+    with pytest.raises(OptionError, match="sampler='gibbs' is not available:"):
         api.run_bayesian(example_subset(), sampler="gibbs", **SMALL)
     assert api.BayesianOptions().sampler == "auto"
 
 
 @pytest.mark.parametrize("chunk_size", [1, 64])
-def test_passing_the_removed_chunk_size_option_names_its_removal(chunk_size):
-    message = "chunk_size is not available since 2.4.1: the band quantiles are evaluated in fixed chunks of 64"
+def test_passing_chunk_size_is_refused(chunk_size):
+    message = "chunk_size is not available: the band quantiles are evaluated in fixed chunks of 64"
     for build in (api.BayesianOptions, api.BayesianOptions.build):
         with pytest.raises(OptionError, match=message):
             build(chunk_size=chunk_size)
@@ -573,7 +573,7 @@ def _two_rc_band(entry, **ridge):
 
 def test_holding_r_inf_at_the_map_keeps_the_band_out_of_the_fast_tail():
     # Integrating out an unconstrained R_inf lets it go negative and trade with a ~10 Ohm plateau of the
-    # fastest basis functions, which respond like a resistance (upper bound 10.7 Ohm there before the fix).
+    # fastest basis functions, which respond like a resistance (an upper bound of 10.7 Ohm there).
     # The default sampler takes the rejection envelope here: independent draws, 0.04 Ohm. (HMC with these 2 x 300
     # draws does not converge, R-hat about 3, and its bound depends on the starts: 0.05 to 1.2 Ohm.)
     entry = _two_rc_entry(10.0, ((20.0, 1e-3), (10.0, 1e-1)))
@@ -597,7 +597,8 @@ def test_the_band_is_conditioned_on_the_map_r_inf_and_contains_a_fast_map_peak()
 
 def test_the_slow_tail_band_is_not_inflated_by_a_smoothing_bias_noise_estimate():
     # 0.05 Ohm noise; at lambda = 1e-2 the residual SD of the MAP fit is mostly smoothing bias, and the band
-    # past the slowest data scales as sigma / sqrt(lambda) (upper bound above 5 Ohm for tau > 10 s before).
+    # past the slowest data scales as sigma / sqrt(lambda): a noise estimate that took in that bias would lift the
+    # upper bound above 5 Ohm for tau > 10 s.
     omega = 2.0 * np.pi * FAST_TAIL_FREQ
     Z = 5.0 + 20.0 / (1.0 + 1j * omega * 2e-3) + 8.0 / (1.0 + 1j * omega * 0.2)
     rng = np.random.default_rng(42)
@@ -624,7 +625,7 @@ def test_the_default_burn_in_is_half_of_the_draws():
 
 def test_the_start_is_interior_although_most_map_coefficients_are_zero():
     """The MAP raised by 0.1 marginal sd, bounded by the largest MAP coefficient: strictly inside gamma >= 0, off the
-    walls where most NNLS coefficients sit (2.4.1 started at the MAP floored at 1e-10, on those walls)."""
+    walls where most NNLS coefficients sit."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         simple = api.run_simple(_noisy_two_rc_entry(), cv_type="mGCV")
@@ -664,9 +665,9 @@ def _noisy_two_rc_entry():
 
 
 def test_a_noisy_two_rc_spectrum_at_the_mgcv_lambda_samples_with_pwl():
-    # mGCV selects lambda ~5e-6. From the MAP, on the walls, pi/2 trajectories exceeded the bounce cap and warmup
-    # shortened them (2.4.1 sampler); from the interior start none reaches the cap. (sampler="auto" takes the
-    # rejection envelope on this spectrum; the HMC diagnostics are checked here.)
+    # mGCV selects lambda ~5e-6. From the MAP, on the walls, pi/2 trajectories would exceed the bounce cap; from
+    # the interior start none reaches the cap. (sampler="auto" takes the rejection envelope on this spectrum; the
+    # HMC diagnostics are checked here.)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         result = api.run_bayesian(
@@ -715,8 +716,8 @@ def test_the_bayesian_prior_is_a_function_space_penalty_not_the_coefficient_iden
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")
 @pytest.mark.parametrize("exponent", [-20, -10, 10])
 def test_the_draws_scale_exactly_with_the_data_by_a_power_of_two(exponent):
-    """The sampler runs on x / scale with a power-of-two scale. 2.4.1 floored the start at an absolute 1e-10 below
-    unit coefficients, so the same spectrum at 2**-10 times its impedance gave other draws."""
+    """The sampler runs on x / scale with a power-of-two scale, and its start has no absolute floor: the same
+    spectrum at a power of two times its impedance gives the same draws times that power."""
     entry = api.load_eis_file(EXAMPLE)
     factor = 2.0**exponent
     scaled = api.EIS_object(entry.freq, entry.Z_prime * factor, entry.Z_double_prime * factor)
@@ -734,9 +735,9 @@ def test_the_sampling_scale_is_the_power_of_two_nearest_the_rms_impedance():
     assert bayesian._sampling_scale(types.SimpleNamespace(b_re=np.zeros(3), b_im=np.zeros(3))) == 1.0
 
 
-# --------------------------------------------------------------------------- the reviewer's sharp single RC
+# --------------------------------------------------------------------------- the sharp single RC
 
-# Yuhao's dataset A: a noise-free single RC; Gaussian basis at FWHM Coefficient 0.5 (epsilon 3.676), 1st order,
+# Dataset A: a noise-free single RC; Gaussian basis at FWHM Coefficient 0.5 (epsilon 3.676), 1st order,
 # combined data, no L. Most MAP coefficients sit on gamma = 0. Besides ten frequencies per decade the file has
 # 1/(2 pi tau_0) = 1.5915 Hz, 0.0018 decade from 1.5849 Hz, so either node rule doubles one node. On tau = 1/f, the
 # grid of MATLAB and of the first two tests, the pair lies at 0.63 s, where the DRT is zero, and its two walls are
@@ -752,10 +753,9 @@ SHARP_RC_OPTIONS = {
 @pytest.mark.slow
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")
 def test_the_sharp_single_rc_mixes_at_lambda_0_1():
-    """The 2.4.1 sampler shortened the trajectories in warmup and returned R-hat 1.33 and a bulk ESS of 10 (4 x 1000
-    draws, cap 5000). With the defaults, interior starts, travel times drawn after the first capped warmup trajectory
-    and a cap of 10 000: R-hat 1.022, ESS 253 (MATLAB DRTtools 2.1.3: R-hat 1.022, ESS 241). About 2.5 minutes on
-    four cores."""
+    """4 x 1000 draws. With the defaults, interior starts, travel times drawn after the first capped warmup
+    trajectory and a cap of 10 000: R-hat 1.022, ESS 253 (MATLAB DRTtools: R-hat 1.022, ESS 241). About
+    2.5 minutes on four cores."""
     result = api.run_bayesian(
         SHARP_RC, reg_param=0.1, NMC_sample=1000, sampler="hmc", **SHARP_RC_OPTIONS, **LEGACY_GRID
     )

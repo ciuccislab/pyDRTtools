@@ -30,7 +30,8 @@ The GUI shows the scores in the **EIS Scores** view.
   residual compares a Hilbert prediction with a measured part, so its band adds
   the noise level fitted on that part: σ_n of the real part for the real
   residual, σ_n of the imaginary part for the imaginary one. With
-  `legacy_prior=True` the bands swap the two noise levels, as the 2020 code did;
+  `legacy_prior=True` the bands swap the two noise levels, as in the BHT of
+  Liu et al. (2020);
 - `s_mu`: the similarity of the means;
 - `s_HD`: one minus the mean Hellinger distance between the DRT fit and the
   Hilbert prediction;
@@ -72,12 +73,12 @@ Z'' < 0 (`optimizer_diagnostics["discarded_inductive_points"]`; the result's
 `frequency` holds the points that were kept) and still fits L_0, since the
 kept points carry part of ωL. Without L_0 an inductive tail can only be fitted
 by a negative DRT at short τ, whose Hilbert transform shifts the predicted
-real part by ohms: on a two-ZARC spectrum with 2 µH, 2.4.1 at `induct_used=0`
-(the GUI default) gave a real-part s_1σ of 0 % and missed Z'(f_min) by 7 Ω;
-with L_0 the score is 83 %. On a spectrum without inductance the fitted L_0 is
+real part by ohms: on a two-ZARC spectrum with 2 µH, a fit without L_0
+gives a real-part s_1σ of 0 % and misses Z'(f_min) by 7 Ω; with L_0 the
+score is 83 %. On a spectrum without inductance the fitted L_0 is
 close to 0 and the scores do not change.
 
-`legacy_prior=True` restores the prior of Liu et al. (2020): R_inf and L_0
+`legacy_prior=True` uses the prior of Liu et al. (2020): R_inf and L_0
 share the Gaussian prior `W = I/σ_β² + M/σ_λ²` of the DRT coefficients and
 are shrunk towards 0. In
 MATLAB DRTtools this model takes three options, `legacy_prior`, `inductance`
@@ -96,11 +97,11 @@ The BHT of MATLAB DRTtools takes the 1st and 2nd orders only, see
 ## Collocation grid
 
 BHT collocates on the legacy grid `tau = 1/f` by default
-(`BHTOptions.tau_mode == "1/f"`, `tau_extension == (0, 0)`), as in 2.4.3. The
-ridge, Bayesian and peak runs moved to `tau = 1/(2 pi f)` continued 0.8
-decade toward slow times in 2.4.4 ([The default collocation
-grid](tau-convention.md#the-default-collocation-grid)); BHT did not, because
-on the nodes `1/(2 pi f)` it tells a consistent spectrum from an inconsistent
+(`BHTOptions.tau_mode == "1/f"`, `tau_extension == (0, 0)`), unlike the
+ridge, Bayesian and peak runs, whose default is `tau = 1/(2 pi f)` continued
+0.8 decade toward slow times ([The default collocation
+grid](tau-convention.md#the-default-collocation-grid)): on the nodes
+`1/(2 pi f)` BHT tells a consistent spectrum from an inconsistent
 one much less well. For an exact ZARC on 41 frequencies from 10 mHz to 1 MHz
 against the same spectrum with `Z''` halved, `s_HD` of the real part is:
 
@@ -123,7 +124,7 @@ a custom one, which may hold more or fewer times than there are frequencies,
 as in the ridge runs
 ([Extending the collocation grid](tau-convention.md#extending-the-collocation-grid)).
 `result.tau` holds the grid, and the width of the basis follows its spacing.
-`run_batch(method="bht")` without grid options keeps the BHT default as well.
+`run_batch(method="bht")` without grid options uses the BHT default as well.
 
 The GUI sends its inductance choice to a BHT run. While its **τ grid** and
 **τ grid extension** are as at start-up (τ = 1/(2πf), 0; 0.8, the default of
@@ -136,8 +137,8 @@ grid shown, as the other runs do. The run details name the grid of the run.
 When the DRT and Hilbert-transform means of a part are both below 1e-8 of
 |Z| (`BHT.NO_SIGNAL_RTOL`), the part carries no relaxation signal: on a pure
 resistance R_inf takes the whole real part. Its `s_mu`, `s_HD` and `s_JSD`
-would compare round-off with round-off (2.4.1 gave s_mu = 0 for 10 Ω and 1
-for 0 Ω), so they are NaN, a `RuntimeWarning` says so and the score plot marks
+would compare round-off with round-off (s_mu could come out 0 for 10 Ω and
+1 for 0 Ω), so they are NaN, a `RuntimeWarning` says so and the score plot marks
 the bars n/a. The residual scores are kept.
 
 The kernels are assembled on unit-free frequencies and times. Both are scaled
