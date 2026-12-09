@@ -52,7 +52,7 @@ test = [
 ]
 release = [
     "build>=0.10",
-    "twine>=6.2",
+    "twine>=7.0.0",
 ]
 dev = [
     "pyDRTtools[gui,test,release]",
