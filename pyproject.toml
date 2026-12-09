@@ -32,7 +32,7 @@ classifiers = [
 dependencies = [
     "numpy>=1.26,<3",
     "scipy>=1.16.2,<2",
-    "pandas>=2.2.2,<4",
+    "pandas>=2.3.3,<4",
     "threadpoolctl>=3.5",
 ]
 
