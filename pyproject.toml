@@ -58,7 +58,7 @@ dev = [
     "pyDRTtools[gui,test,release]",
     "ipykernel>=6.29",
     "nbconvert>=7.16",
-    "pre-commit>=3.5",
+    "pre-commit>=4.7.0",
     "ruff>=0.15,<0.16",
     "setuptools>=77",
 ]
