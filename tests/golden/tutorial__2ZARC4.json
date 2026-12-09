@@ -1,0 +1,526 @@
+{
+ "bayesian|small|exact": {
+  "arrays": {
+   "gamma_map": "bayesian|small|exact::gamma_map",
+   "tau": "bayesian|small|exact::tau"
+  },
+  "class": "exact",
+  "options": {
+   "NMC_sample": 300,
+   "burn_in": 100,
+   "seed": 20240601
+  },
+  "scalars": {
+   "chain_count": 4,
+   "draw_count": 800,
+   "lambda_sampling": 0.00032542721768978003,
+   "sampler_mode": "hmc"
+  }
+ },
+ "bayesian|small|info": {
+  "arrays": {},
+  "class": "info",
+  "options": {
+   "NMC_sample": 300,
+   "burn_in": 100,
+   "seed": 20240601
+  },
+  "scalars": {
+   "runtime_s": 16.29583640000783
+  }
+ },
+ "bayesian|small|statistical": {
+  "arrays": {
+   "lower_bound": "bayesian|small|statistical::lower_bound",
+   "mean": "bayesian|small|statistical::mean",
+   "upper_bound": "bayesian|small|statistical::upper_bound"
+  },
+  "class": "statistical",
+  "mcse": {
+   "lower_bound": "bayesian|small|statistical::mcse::lower_bound",
+   "mean": "bayesian|small|statistical::mcse::mean",
+   "upper_bound": "bayesian|small|statistical::mcse::upper_bound"
+  },
+  "options": {
+   "NMC_sample": 300,
+   "burn_in": 100,
+   "seed": 20240601
+  },
+  "scalars": {
+   "bulk_ess_min": 602.3203118928576,
+   "rhat_max": 1.0113418144013695,
+   "tail_ess_min": 516.1931883094305
+  }
+ },
+ "bht": {
+  "arrays": {
+   "score_s_HD_im": "bht::score_s_HD_im",
+   "score_s_HD_re": "bht::score_s_HD_re",
+   "score_s_JSD_im": "bht::score_s_JSD_im",
+   "score_s_JSD_re": "bht::score_s_JSD_re",
+   "score_s_mu_im": "bht::score_s_mu_im",
+   "score_s_mu_re": "bht::score_s_mu_re",
+   "score_s_res_im": "bht::score_s_res_im",
+   "score_s_res_re": "bht::score_s_res_re",
+   "theta_imag": "bht::theta_imag",
+   "theta_real": "bht::theta_real"
+  },
+  "class": "exact",
+  "options": {},
+  "scalars": {
+   "success": true
+  }
+ },
+ "peak|combine|N2": {
+  "arrays": {
+   "centers_tau": "peak|combine|N2::centers_tau",
+   "gamma_fit_tot": "peak|combine|N2::gamma_fit_tot",
+   "heights": "peak|combine|N2::heights",
+   "widths_log_tau": "peak|combine|N2::widths_log_tau"
+  },
+  "class": "exact",
+  "options": {
+   "N_peaks": 2,
+   "peak_method": "combine"
+  },
+  "scalars": {
+   "peak_count": 2
+  }
+ },
+ "peak|separate|N2": {
+  "arrays": {
+   "centers_tau": "peak|separate|N2::centers_tau",
+   "gamma_fit_tot": "peak|separate|N2::gamma_fit_tot",
+   "heights": "peak|separate|N2::heights",
+   "widths_log_tau": "peak|separate|N2::widths_log_tau"
+  },
+  "class": "exact",
+  "options": {
+   "N_peaks": 2,
+   "peak_method": "separate"
+  },
+  "scalars": {
+   "peak_count": 2
+  }
+ },
+ "simple|api|GCV|C2 Matern|2nd order|Combined Re-Im Data": {
+  "arrays": {
+   "gamma": "simple|api|GCV|C2 Matern|2nd order|Combined Re-Im Data::gamma",
+   "tau": "simple|api|GCV|C2 Matern|2nd order|Combined Re-Im Data::tau",
+   "z_imag_fit": "simple|api|GCV|C2 Matern|2nd order|Combined Re-Im Data::z_imag_fit",
+   "z_real_fit": "simple|api|GCV|C2 Matern|2nd order|Combined Re-Im Data::z_real_fit"
+  },
+  "class": "exact",
+  "options": {
+   "cv_type": "GCV",
+   "data_used": "Combined Re-Im Data",
+   "der_used": "2nd order",
+   "path": "api",
+   "rbf_type": "C2 Matern"
+  },
+  "scalars": {
+   "L": 0.0,
+   "R": 10.060476514511526,
+   "lambda_value": 3.0713908746534953e-07
+  }
+ },
+ "simple|api|GCV|Gaussian|1st order|Combined Re-Im Data": {
+  "arrays": {
+   "gamma": "simple|api|GCV|Gaussian|1st order|Combined Re-Im Data::gamma",
+   "tau": "bayesian|small|exact::tau",
+   "z_imag_fit": "simple|api|GCV|Gaussian|1st order|Combined Re-Im Data::z_imag_fit",
+   "z_real_fit": "simple|api|GCV|Gaussian|1st order|Combined Re-Im Data::z_real_fit"
+  },
+  "class": "exact",
+  "options": {
+   "cv_type": "GCV",
+   "data_used": "Combined Re-Im Data",
+   "der_used": "1st order",
+   "path": "api",
+   "rbf_type": "Gaussian"
+  },
+  "scalars": {
+   "L": 0.0,
+   "R": 10.059724245974243,
+   "lambda_value": 9.095515272333971e-06
+  }
+ },
+ "simple|api|GCV|Gaussian|1st order|Im Data": {
+  "arrays": {
+   "gamma": "simple|api|GCV|Gaussian|1st order|Im Data::gamma",
+   "tau": "bayesian|small|exact::tau",
+   "z_imag_fit": "simple|api|GCV|Gaussian|1st order|Im Data::z_imag_fit",
+   "z_real_fit": "simple|api|GCV|Gaussian|1st order|Im Data::z_real_fit"
+  },
+  "class": "exact",
+  "options": {
+   "cv_type": "GCV",
+   "data_used": "Im Data",
+   "der_used": "1st order",
+   "path": "api",
+   "rbf_type": "Gaussian"
+  },
+  "scalars": {
+   "L": 0.0,
+   "R": NaN,
+   "lambda_value": 9.750167284111233e-05
+  }
+ },
+ "simple|api|GCV|Gaussian|1st order|Re Data": {
+  "arrays": {
+   "gamma": "simple|api|GCV|Gaussian|1st order|Re Data::gamma",
+   "tau": "bayesian|small|exact::tau",
+   "z_imag_fit": "simple|api|GCV|Gaussian|1st order|Im Data::z_real_fit",
+   "z_real_fit": "simple|api|GCV|Gaussian|1st order|Re Data::z_real_fit"
+  },
+  "class": "exact",
+  "options": {
+   "cv_type": "GCV",
+   "data_used": "Re Data",
+   "der_used": "1st order",
+   "path": "api",
+   "rbf_type": "Gaussian"
+  },
+  "scalars": {
+   "L": NaN,
+   "R": 10.131085936214012,
+   "lambda_value": 5.4614256661987314e-05
+  }
+ },
+ "simple|api|GCV|Gaussian|2nd order|Combined Re-Im Data": {
+  "arrays": {
+   "gamma": "simple|api|GCV|Gaussian|2nd order|Combined Re-Im Data::gamma",
+   "tau": "bayesian|small|exact::tau",
+   "z_imag_fit": "simple|api|GCV|Gaussian|2nd order|Combined Re-Im Data::z_imag_fit",
+   "z_real_fit": "simple|api|GCV|Gaussian|2nd order|Combined Re-Im Data::z_real_fit"
+  },
+  "class": "exact",
+  "options": {
+   "cv_type": "GCV",
+   "data_used": "Combined Re-Im Data",
+   "der_used": "2nd order",
+   "path": "api",
+   "rbf_type": "Gaussian"
+  },
+  "scalars": {
+   "L": 0.0,
+   "R": 10.060196247941159,
+   "lambda_value": 3.707341468513857e-07
+  }
+ },
+ "simple|api|GCV|Inverse Quadratic|2nd order|Combined Re-Im Data": {
+  "arrays": {
+   "gamma": "simple|api|GCV|Inverse Quadratic|2nd order|Combined Re-Im Data::gamma",
+   "tau": "simple|api|GCV|Inverse Quadratic|2nd order|Combined Re-Im Data::tau",
+   "z_imag_fit": "simple|api|GCV|Inverse Quadratic|2nd order|Combined Re-Im Data::z_imag_fit",
+   "z_real_fit": "simple|api|GCV|Inverse Quadratic|2nd order|Combined Re-Im Data::z_real_fit"
+  },
+  "class": "exact",
+  "options": {
+   "cv_type": "GCV",
+   "data_used": "Combined Re-Im Data",
+   "der_used": "2nd order",
+   "path": "api",
+   "rbf_type": "Inverse Quadratic"
+  },
+  "scalars": {
+   "L": 1.3410589900924985e-08,
+   "R": 9.212102505931414,
+   "lambda_value": 3.153483542401448e-07
+  }
+ },
+ "simple|api|GCV|PWL|2nd order|Combined Re-Im Data": {
+  "arrays": {
+   "gamma": "simple|api|GCV|PWL|2nd order|Combined Re-Im Data::gamma",
+   "tau": "bayesian|small|exact::tau",
+   "z_imag_fit": "simple|api|GCV|PWL|2nd order|Combined Re-Im Data::z_imag_fit",
+   "z_real_fit": "simple|api|GCV|PWL|2nd order|Combined Re-Im Data::z_real_fit"
+  },
+  "class": "exact",
+  "options": {
+   "cv_type": "GCV",
+   "data_used": "Combined Re-Im Data",
+   "der_used": "2nd order",
+   "path": "api",
+   "rbf_type": "PWL"
+  },
+  "scalars": {
+   "L": 0.0,
+   "R": 10.06478639294955,
+   "lambda_value": 3.274429378317712e-07
+  }
+ },
+ "simple|api|LC|Gaussian|1st order|Combined Re-Im Data": {
+  "arrays": {
+   "gamma": "simple|api|LC|Gaussian|1st order|Combined Re-Im Data::gamma",
+   "tau": "bayesian|small|exact::tau",
+   "z_imag_fit": "simple|api|LC|Gaussian|1st order|Combined Re-Im Data::z_imag_fit",
+   "z_real_fit": "simple|api|LC|Gaussian|1st order|Combined Re-Im Data::z_real_fit"
+  },
+  "class": "loose",
+  "options": {
+   "cv_type": "LC",
+   "data_used": "Combined Re-Im Data",
+   "der_used": "1st order",
+   "path": "api",
+   "rbf_type": "Gaussian"
+  },
+  "scalars": {
+   "L": 0.0,
+   "R": 10.061235430175305,
+   "lambda_value": 0.0002424610906341972
+  }
+ },
+ "simple|api|blocked-kf-1se|Gaussian|1st order|Combined Re-Im Data": {
+  "arrays": {
+   "gamma": "simple|api|blocked-kf-1se|Gaussian|1st order|Combined Re-Im Data::gamma",
+   "tau": "bayesian|small|exact::tau",
+   "z_imag_fit": "simple|api|blocked-kf-1se|Gaussian|1st order|Combined Re-Im Data::z_imag_fit",
+   "z_real_fit": "simple|api|blocked-kf-1se|Gaussian|1st order|Combined Re-Im Data::z_real_fit"
+  },
+  "class": "exact",
+  "options": {
+   "cv_type": "blocked-kf-1se",
+   "data_used": "Combined Re-Im Data",
+   "der_used": "1st order",
+   "path": "api",
+   "rbf_type": "Gaussian"
+  },
+  "scalars": {
+   "L": 0.0,
+   "R": 10.06261004567064,
+   "lambda_value": 0.00039810717055349773
+  }
+ },
+ "simple|api|custom|C2 Matern|1st order|Combined Re-Im Data": {
+  "arrays": {
+   "gamma": "simple|api|custom|C2 Matern|1st order|Combined Re-Im Data::gamma",
+   "tau": "simple|api|GCV|C2 Matern|2nd order|Combined Re-Im Data::tau",
+   "z_imag_fit": "simple|api|custom|C2 Matern|1st order|Combined Re-Im Data::z_imag_fit",
+   "z_real_fit": "simple|api|custom|C2 Matern|1st order|Combined Re-Im Data::z_real_fit"
+  },
+  "class": "exact",
+  "options": {
+   "cv_type": "custom",
+   "data_used": "Combined Re-Im Data",
+   "der_used": "1st order",
+   "path": "api",
+   "rbf_type": "C2 Matern"
+  },
+  "scalars": {
+   "L": 0.0,
+   "R": 10.062614601375728,
+   "lambda_value": 0.001
+  }
+ },
+ "simple|api|custom|Gaussian|1st order|Combined Re-Im Data": {
+  "arrays": {
+   "gamma": "simple|api|custom|Gaussian|1st order|Combined Re-Im Data::gamma",
+   "tau": "bayesian|small|exact::tau",
+   "z_imag_fit": "simple|api|custom|Gaussian|1st order|Combined Re-Im Data::z_imag_fit",
+   "z_real_fit": "simple|api|custom|Gaussian|1st order|Combined Re-Im Data::z_real_fit"
+  },
+  "class": "exact",
+  "options": {
+   "cv_type": "custom",
+   "data_used": "Combined Re-Im Data",
+   "der_used": "1st order",
+   "path": "api",
+   "rbf_type": "Gaussian"
+  },
+  "scalars": {
+   "L": 0.0,
+   "R": 10.063551564782879,
+   "lambda_value": 0.001
+  }
+ },
+ "simple|api|custom|Gaussian|1st order|Im Data": {
+  "arrays": {
+   "gamma": "simple|api|custom|Gaussian|1st order|Im Data::gamma",
+   "tau": "bayesian|small|exact::tau",
+   "z_imag_fit": "simple|api|custom|Gaussian|1st order|Im Data::z_imag_fit",
+   "z_real_fit": "simple|api|GCV|Gaussian|1st order|Im Data::z_real_fit"
+  },
+  "class": "exact",
+  "options": {
+   "cv_type": "custom",
+   "data_used": "Im Data",
+   "der_used": "1st order",
+   "path": "api",
+   "rbf_type": "Gaussian"
+  },
+  "scalars": {
+   "L": 0.0,
+   "R": NaN,
+   "lambda_value": 0.001
+  }
+ },
+ "simple|api|custom|Gaussian|1st order|Re Data": {
+  "arrays": {
+   "gamma": "simple|api|custom|Gaussian|1st order|Re Data::gamma",
+   "tau": "bayesian|small|exact::tau",
+   "z_imag_fit": "simple|api|GCV|Gaussian|1st order|Im Data::z_real_fit",
+   "z_real_fit": "simple|api|custom|Gaussian|1st order|Re Data::z_real_fit"
+  },
+  "class": "exact",
+  "options": {
+   "cv_type": "custom",
+   "data_used": "Re Data",
+   "der_used": "1st order",
+   "path": "api",
+   "rbf_type": "Gaussian"
+  },
+  "scalars": {
+   "L": NaN,
+   "R": 10.127245888134665,
+   "lambda_value": 0.001
+  }
+ },
+ "simple|api|custom|Gaussian|2nd order|Combined Re-Im Data": {
+  "arrays": {
+   "gamma": "simple|api|custom|Gaussian|2nd order|Combined Re-Im Data::gamma",
+   "tau": "bayesian|small|exact::tau",
+   "z_imag_fit": "simple|api|custom|Gaussian|2nd order|Combined Re-Im Data::z_imag_fit",
+   "z_real_fit": "simple|api|custom|Gaussian|2nd order|Combined Re-Im Data::z_real_fit"
+  },
+  "class": "exact",
+  "options": {
+   "cv_type": "custom",
+   "data_used": "Combined Re-Im Data",
+   "der_used": "2nd order",
+   "path": "api",
+   "rbf_type": "Gaussian"
+  },
+  "scalars": {
+   "L": 0.0,
+   "R": 10.071120552941167,
+   "lambda_value": 0.001
+  }
+ },
+ "simple|api|custom|Inverse Quadratic|1st order|Combined Re-Im Data": {
+  "arrays": {
+   "gamma": "simple|api|custom|Inverse Quadratic|1st order|Combined Re-Im Data::gamma",
+   "tau": "simple|api|GCV|Inverse Quadratic|2nd order|Combined Re-Im Data::tau",
+   "z_imag_fit": "simple|api|custom|Inverse Quadratic|1st order|Combined Re-Im Data::z_imag_fit",
+   "z_real_fit": "simple|api|custom|Inverse Quadratic|1st order|Combined Re-Im Data::z_real_fit"
+  },
+  "class": "exact",
+  "options": {
+   "cv_type": "custom",
+   "data_used": "Combined Re-Im Data",
+   "der_used": "1st order",
+   "path": "api",
+   "rbf_type": "Inverse Quadratic"
+  },
+  "scalars": {
+   "L": 1.3478401492501635e-08,
+   "R": 9.211464667422618,
+   "lambda_value": 0.001
+  }
+ },
+ "simple|api|custom|PWL|1st order|Combined Re-Im Data": {
+  "arrays": {
+   "gamma": "simple|api|custom|PWL|1st order|Combined Re-Im Data::gamma",
+   "tau": "bayesian|small|exact::tau",
+   "z_imag_fit": "simple|api|custom|PWL|1st order|Combined Re-Im Data::z_imag_fit",
+   "z_real_fit": "simple|api|custom|PWL|1st order|Combined Re-Im Data::z_real_fit"
+  },
+  "class": "exact",
+  "options": {
+   "cv_type": "custom",
+   "data_used": "Combined Re-Im Data",
+   "der_used": "1st order",
+   "path": "api",
+   "rbf_type": "PWL"
+  },
+  "scalars": {
+   "L": 0.0,
+   "R": 10.073461828364499,
+   "lambda_value": 0.001
+  }
+ },
+ "simple|api|kf|Gaussian|1st order|Combined Re-Im Data": {
+  "arrays": {
+   "gamma": "simple|api|kf|Gaussian|1st order|Combined Re-Im Data::gamma",
+   "tau": "bayesian|small|exact::tau",
+   "z_imag_fit": "simple|api|kf|Gaussian|1st order|Combined Re-Im Data::z_imag_fit",
+   "z_real_fit": "simple|api|kf|Gaussian|1st order|Combined Re-Im Data::z_real_fit"
+  },
+  "class": "exact",
+  "options": {
+   "cv_type": "kf",
+   "data_used": "Combined Re-Im Data",
+   "der_used": "1st order",
+   "path": "api",
+   "rbf_type": "Gaussian"
+  },
+  "scalars": {
+   "L": 0.0,
+   "R": 10.060487873683725,
+   "lambda_value": 0.00010730999941097676
+  }
+ },
+ "simple|api|mGCV|Gaussian|1st order|Combined Re-Im Data": {
+  "arrays": {
+   "gamma": "bayesian|small|exact::gamma_map",
+   "tau": "bayesian|small|exact::tau",
+   "z_imag_fit": "simple|api|mGCV|Gaussian|1st order|Combined Re-Im Data::z_imag_fit",
+   "z_real_fit": "simple|api|mGCV|Gaussian|1st order|Combined Re-Im Data::z_real_fit"
+  },
+  "class": "exact",
+  "options": {
+   "cv_type": "mGCV",
+   "data_used": "Combined Re-Im Data",
+   "der_used": "1st order",
+   "path": "api",
+   "rbf_type": "Gaussian"
+  },
+  "scalars": {
+   "L": 0.0,
+   "R": 10.062169037917924,
+   "lambda_value": 0.00032542721768978003
+  }
+ },
+ "simple|api|rGCV|Gaussian|1st order|Combined Re-Im Data": {
+  "arrays": {
+   "gamma": "simple|api|rGCV|Gaussian|1st order|Combined Re-Im Data::gamma",
+   "tau": "bayesian|small|exact::tau",
+   "z_imag_fit": "simple|api|rGCV|Gaussian|1st order|Combined Re-Im Data::z_imag_fit",
+   "z_real_fit": "simple|api|rGCV|Gaussian|1st order|Combined Re-Im Data::z_real_fit"
+  },
+  "class": "exact",
+  "options": {
+   "cv_type": "rGCV",
+   "data_used": "Combined Re-Im Data",
+   "der_used": "1st order",
+   "path": "api",
+   "rbf_type": "Gaussian"
+  },
+  "scalars": {
+   "L": 0.0,
+   "R": 10.06114738392351,
+   "lambda_value": 0.00023676481774230856
+  }
+ },
+ "simple|api|re-im|Gaussian|1st order|Combined Re-Im Data": {
+  "arrays": {
+   "gamma": "simple|api|re-im|Gaussian|1st order|Combined Re-Im Data::gamma",
+   "tau": "bayesian|small|exact::tau",
+   "z_imag_fit": "simple|api|re-im|Gaussian|1st order|Combined Re-Im Data::z_imag_fit",
+   "z_real_fit": "simple|api|re-im|Gaussian|1st order|Combined Re-Im Data::z_real_fit"
+  },
+  "class": "loose",
+  "options": {
+   "cv_type": "re-im",
+   "data_used": "Combined Re-Im Data",
+   "der_used": "1st order",
+   "path": "api",
+   "rbf_type": "Gaussian"
+  },
+  "scalars": {
+   "L": 0.0,
+   "R": 10.062602850745758,
+   "lambda_value": 0.0003963724536367918
+  }
+ }
+}

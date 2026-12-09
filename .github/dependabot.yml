@@ -1,0 +1,51 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      immutable-actions:
+        patterns:
+          - "*"
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 6
+    groups:
+      maintainer-tooling:
+        patterns:
+          - build
+          - hypothesis
+          - mkdocs
+          - mkdocstrings
+          - pre-commit
+          - pytest
+          - ruff
+          - twine
+        update-types:
+          - minor
+          - patch
+    # Numerical, data, and GUI-stack updates stay in individual reviewable PRs.
+    # Major changes to these packages require a planned compatibility campaign;
+    # Dependabot security updates remain governed separately by GitHub alerts.
+    ignore:
+      - dependency-name: matplotlib
+        update-types:
+          - version-update:semver-major
+      - dependency-name: numpy
+        update-types:
+          - version-update:semver-major
+      - dependency-name: pandas
+        update-types:
+          - version-update:semver-major
+      - dependency-name: PyQt5
+        update-types:
+          - version-update:semver-major
+      - dependency-name: scipy
+        update-types:
+          - version-update:semver-major
+      - dependency-name: threadpoolctl
+        update-types:
+          - version-update:semver-major

@@ -1,0 +1,46 @@
+site_name: pyDRTtools
+site_description: Distribution of relaxation times tools for electrochemical impedance spectroscopy
+site_url: https://ciuccislab.github.io/pyDRTtools/
+repo_url: https://github.com/ciuccislab/pyDRTtools
+docs_dir: docs
+site_dir: site
+
+theme:
+  name: mkdocs
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths:
+            - .
+          options:
+            docstring_style: numpy
+            members_order: source
+            merge_init_into_class: true
+            separate_signature: true
+            show_root_full_path: false
+            show_root_heading: true
+            show_signature_annotations: true
+            show_source: false
+
+nav:
+  - Home: index.md
+  - Installation: installation.md
+  - Quick start: quickstart.md
+  - User guide: user-guide.md
+  - Methods:
+      - Tau and sign conventions: methods/tau-convention.md
+      - Bases and shape control: methods/rbf.md
+      - Lambda selection: methods/lambda-selection.md
+      - Bayesian credible bands: methods/bayesian.md
+      - BHT consistency: methods/bht.md
+      - Peak analysis: methods/peaks.md
+      - Input checks: methods/pretreatment.md
+  - API reference: api-reference.md
+  - Contributing: contributing.md
+
+validation:
+  links:
+    anchors: warn

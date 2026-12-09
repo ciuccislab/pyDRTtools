@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Support questions
+    url: mailto:francesco.ciucci@uni-bayreuth.de
+    about: Ask support questions by email instead of opening an issue.

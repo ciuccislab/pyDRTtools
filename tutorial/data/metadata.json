@@ -1,0 +1,243 @@
+{
+  "description": "Synthetic pyDRTtools tutorial data. Imag is signed Z''; capacitive values are negative.",
+  "formula": "Z = R_inf + sum_k R_k/(1 + (j*2*pi*f*tau_k)**phi_k) + j*2*pi*f*L",
+  "tau_grid_convention": "pyDRTtools uses tau = 1/frequency for collocation; impedance formulas use omega = 2*pi*frequency.",
+  "seed_base": 12129,
+  "noise_sigma_ohm_default": 0.05,
+  "spectra": [
+    {
+      "filename": "1ZARC_exact.csv",
+      "label": "single ZARC, noiseless reference",
+      "R_inf_ohm": 10.0,
+      "elements": [
+        {
+          "name": "ZARC_1",
+          "R_ct_ohm": 50.0,
+          "tau_s": 0.1,
+          "phi": 0.8
+        }
+      ],
+      "inductance_H": 0.0,
+      "noise_sigma_ohm": 0.0,
+      "seed": null,
+      "R_pol_ohm": 50.0,
+      "expected_tau_peaks_s": [
+        0.1
+      ],
+      "frequency_min_hz": 0.01,
+      "frequency_max_hz": 1000000.0,
+      "n_frequencies": 81,
+      "truth_filename": "1ZARC_exact.csv"
+    },
+    {
+      "filename": "1ZARC.csv",
+      "label": "single ZARC, noisy",
+      "R_inf_ohm": 10.0,
+      "elements": [
+        {
+          "name": "ZARC_1",
+          "R_ct_ohm": 50.0,
+          "tau_s": 0.1,
+          "phi": 0.8
+        }
+      ],
+      "inductance_H": 0.0,
+      "noise_sigma_ohm": 0.05,
+      "seed": 12129,
+      "R_pol_ohm": 50.0,
+      "expected_tau_peaks_s": [
+        0.1
+      ],
+      "frequency_min_hz": 0.01,
+      "frequency_max_hz": 1000000.0,
+      "n_frequencies": 81,
+      "truth_filename": "1ZARC_exact.csv"
+    },
+    {
+      "filename": "2ZARC0.csv",
+      "label": "two ZARCs, slow resistance 5 ohm",
+      "R_inf_ohm": 10.0,
+      "elements": [
+        {
+          "name": "slow_ZARC",
+          "R_ct_ohm": 5.0,
+          "tau_s": 0.1,
+          "phi": 0.8
+        },
+        {
+          "name": "fast_ZARC",
+          "R_ct_ohm": 50.0,
+          "tau_s": 0.0001,
+          "phi": 0.8
+        }
+      ],
+      "inductance_H": 0.0,
+      "noise_sigma_ohm": 0.05,
+      "seed": 12130,
+      "R_pol_ohm": 55.0,
+      "expected_tau_peaks_s": [
+        0.1,
+        0.0001
+      ],
+      "frequency_min_hz": 0.01,
+      "frequency_max_hz": 1000000.0,
+      "n_frequencies": 81,
+      "truth_filename": "2ZARC0_truth.csv"
+    },
+    {
+      "filename": "2ZARC1.csv",
+      "label": "two ZARCs, slow resistance 15 ohm",
+      "R_inf_ohm": 10.0,
+      "elements": [
+        {
+          "name": "slow_ZARC",
+          "R_ct_ohm": 15.0,
+          "tau_s": 0.1,
+          "phi": 0.8
+        },
+        {
+          "name": "fast_ZARC",
+          "R_ct_ohm": 50.0,
+          "tau_s": 0.0001,
+          "phi": 0.8
+        }
+      ],
+      "inductance_H": 0.0,
+      "noise_sigma_ohm": 0.05,
+      "seed": 12131,
+      "R_pol_ohm": 65.0,
+      "expected_tau_peaks_s": [
+        0.1,
+        0.0001
+      ],
+      "frequency_min_hz": 0.01,
+      "frequency_max_hz": 1000000.0,
+      "n_frequencies": 81,
+      "truth_filename": "2ZARC1_truth.csv"
+    },
+    {
+      "filename": "2ZARC2.csv",
+      "label": "two ZARCs, slow resistance 25 ohm",
+      "R_inf_ohm": 10.0,
+      "elements": [
+        {
+          "name": "slow_ZARC",
+          "R_ct_ohm": 25.0,
+          "tau_s": 0.1,
+          "phi": 0.8
+        },
+        {
+          "name": "fast_ZARC",
+          "R_ct_ohm": 50.0,
+          "tau_s": 0.0001,
+          "phi": 0.8
+        }
+      ],
+      "inductance_H": 0.0,
+      "noise_sigma_ohm": 0.05,
+      "seed": 12132,
+      "R_pol_ohm": 75.0,
+      "expected_tau_peaks_s": [
+        0.1,
+        0.0001
+      ],
+      "frequency_min_hz": 0.01,
+      "frequency_max_hz": 1000000.0,
+      "n_frequencies": 81,
+      "truth_filename": "2ZARC2_truth.csv"
+    },
+    {
+      "filename": "2ZARC3.csv",
+      "label": "two ZARCs, slow resistance 35 ohm",
+      "R_inf_ohm": 10.0,
+      "elements": [
+        {
+          "name": "slow_ZARC",
+          "R_ct_ohm": 35.0,
+          "tau_s": 0.1,
+          "phi": 0.8
+        },
+        {
+          "name": "fast_ZARC",
+          "R_ct_ohm": 50.0,
+          "tau_s": 0.0001,
+          "phi": 0.8
+        }
+      ],
+      "inductance_H": 0.0,
+      "noise_sigma_ohm": 0.05,
+      "seed": 12133,
+      "R_pol_ohm": 85.0,
+      "expected_tau_peaks_s": [
+        0.1,
+        0.0001
+      ],
+      "frequency_min_hz": 0.01,
+      "frequency_max_hz": 1000000.0,
+      "n_frequencies": 81,
+      "truth_filename": "2ZARC3_truth.csv"
+    },
+    {
+      "filename": "2ZARC4.csv",
+      "label": "two ZARCs, slow resistance 45 ohm",
+      "R_inf_ohm": 10.0,
+      "elements": [
+        {
+          "name": "slow_ZARC",
+          "R_ct_ohm": 45.0,
+          "tau_s": 0.1,
+          "phi": 0.8
+        },
+        {
+          "name": "fast_ZARC",
+          "R_ct_ohm": 50.0,
+          "tau_s": 0.0001,
+          "phi": 0.8
+        }
+      ],
+      "inductance_H": 0.0,
+      "noise_sigma_ohm": 0.05,
+      "seed": 12134,
+      "R_pol_ohm": 95.0,
+      "expected_tau_peaks_s": [
+        0.1,
+        0.0001
+      ],
+      "frequency_min_hz": 0.01,
+      "frequency_max_hz": 1000000.0,
+      "n_frequencies": 81,
+      "truth_filename": "2ZARC4_truth.csv"
+    },
+    {
+      "filename": "2ZARC5.csv",
+      "label": "two ZARCs, slow resistance 55 ohm",
+      "R_inf_ohm": 10.0,
+      "elements": [
+        {
+          "name": "slow_ZARC",
+          "R_ct_ohm": 55.0,
+          "tau_s": 0.1,
+          "phi": 0.8
+        },
+        {
+          "name": "fast_ZARC",
+          "R_ct_ohm": 50.0,
+          "tau_s": 0.0001,
+          "phi": 0.8
+        }
+      ],
+      "inductance_H": 0.0,
+      "noise_sigma_ohm": 0.05,
+      "seed": 12135,
+      "R_pol_ohm": 105.0,
+      "expected_tau_peaks_s": [
+        0.1,
+        0.0001
+      ],
+      "frequency_min_hz": 0.01,
+      "frequency_max_hz": 1000000.0,
+      "n_frequencies": 81,
+      "truth_filename": "2ZARC5_truth.csv"
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+ "aliases": {},
+ "datasets": {
+  "eisdata__LIB_data": "tutorial/data/measured/LIB_data.txt",
+  "eisdata__LIB_data_2": "tutorial/data/measured/LIB_data_2.txt",
+  "eisdata__data_1": "tutorial/data/measured/data_1.csv",
+  "eisdata__negami_data": "tutorial/data/measured/negami_data.txt",
+  "eisdata__zarc_data": "tutorial/data/measured/zarc_data.txt",
+  "example__1ZARC": "pyDRTtools/example_data/1ZARC.csv",
+  "tutorial__1ZARC_exact": "tutorial/data/1ZARC_exact.csv",
+  "tutorial__2XZARCequal": "tutorial/data/2ZARCs/2XZARCequal.csv",
+  "tutorial__2ZARC0": "tutorial/data/2ZARC0.csv",
+  "tutorial__2ZARC0_truth": "tutorial/data/2ZARC0_truth.csv",
+  "tutorial__2ZARC1": "tutorial/data/2ZARC1.csv",
+  "tutorial__2ZARC1_truth": "tutorial/data/2ZARC1_truth.csv",
+  "tutorial__2ZARC2": "tutorial/data/2ZARC2.csv",
+  "tutorial__2ZARC2_truth": "tutorial/data/2ZARC2_truth.csv",
+  "tutorial__2ZARC3": "tutorial/data/2ZARC3.csv",
+  "tutorial__2ZARC3_truth": "tutorial/data/2ZARC3_truth.csv",
+  "tutorial__2ZARC4": "tutorial/data/2ZARC4.csv",
+  "tutorial__2ZARC4_truth": "tutorial/data/2ZARC4_truth.csv",
+  "tutorial__2ZARC5": "tutorial/data/2ZARC5.csv",
+  "tutorial__2ZARC5_truth": "tutorial/data/2ZARC5_truth.csv"
+ },
+ "recorded_on": "Windows-11-10.0.26300-SP0, Intel64 Family 6 Model 143 Stepping 8, GenuineIntel, Python 3.12.10, NumPy 2.5.5 (scipy-openblas 0.3.34.237.2), SciPy 1.18.1",
+ "repeats": 3,
+ "tolerances": {
+  "exact": [
+   1e-09,
+   1e-12
+  ],
+  "loose": [
+   1e-05,
+   1e-08
+  ],
+  "statistical": {
+   "mcse_multiple": 3.0,
+   "rtol": 0.05
+  }
+ }
+}

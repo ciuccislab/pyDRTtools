@@ -1,0 +1,2 @@
+- [ ] `bash scripts/verify.sh` passes (or `python -m pytest`, `python -m ruff check .` and `python -m ruff format --check .`).
+- [ ] Numerical results changed: **No / Yes**. If yes, explain why and list the updated golden cases.

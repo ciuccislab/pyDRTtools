@@ -1,0 +1,99 @@
+cff-version: 1.2.0
+message: "If you use pyDRTtools, please cite the software and the papers describing the methods you used."
+type: software
+title: "pyDRTtools"
+version: 2.5.1
+date-released: "2026-12-07"
+abstract: "A Python toolbox to deconvolve the distribution of relaxation times (DRT) from electrochemical impedance spectroscopy data."
+license: MIT
+repository-code: "https://github.com/ciuccislab/pyDRTtools"
+url: "https://github.com/ciuccislab/pyDRTtools"
+keywords:
+  - electrochemical impedance spectroscopy
+  - distribution of relaxation times
+authors:
+  - given-names: Francesco
+    family-names: Ciucci
+    email: francesco.ciucci@uni-bayreuth.de
+  - given-names: Adeleke
+    family-names: Maradesa
+  - given-names: Baptiste
+    family-names: Py
+  - given-names: Ting Hei
+    family-names: Wan
+  - given-names: Mohammed B.
+    family-names: Effat
+preferred-citation:
+  type: article
+  title: "Influence of the discretization methods on the distribution of relaxation times deconvolution: implementing radial basis functions with DRTtools"
+  authors:
+    - {given-names: Ting Hei, family-names: Wan}
+    - {given-names: Mattia, family-names: Saccoccio}
+    - {given-names: Chi, family-names: Chen}
+    - {given-names: Francesco, family-names: Ciucci}
+  journal: "Electrochimica Acta"
+  volume: 184
+  start: 483
+  end: 499
+  year: 2015
+  doi: "10.1016/j.electacta.2015.09.097"
+references:
+  - type: article
+    title: "Selecting the regularization parameter in the distribution of relaxation times"
+    authors:
+      - {given-names: Adeleke, family-names: Maradesa}
+      - {given-names: Baptiste, family-names: Py}
+      - {given-names: Ting Hei, family-names: Wan}
+      - {given-names: Mohammed B., family-names: Effat}
+      - {given-names: Francesco, family-names: Ciucci}
+    journal: "Journal of The Electrochemical Society"
+    volume: 170
+    start: "030502"
+    year: 2023
+    doi: "10.1149/1945-7111/acbca4"
+  - type: article
+    title: "Optimal regularization in distribution of relaxation times applied to electrochemical impedance spectroscopy: ridge and lasso regression methods - a theoretical and experimental study"
+    authors:
+      - {given-names: Mattia, family-names: Saccoccio}
+      - {given-names: Ting Hei, family-names: Wan}
+      - {given-names: Chi, family-names: Chen}
+      - {given-names: Francesco, family-names: Ciucci}
+    journal: "Electrochimica Acta"
+    volume: 147
+    start: 470
+    end: 482
+    year: 2014
+    doi: "10.1016/j.electacta.2014.09.058"
+  - type: article
+    title: "Analysis of electrochemical impedance spectroscopy data using the distribution of relaxation times: a Bayesian and hierarchical Bayesian approach"
+    authors:
+      - {given-names: Francesco, family-names: Ciucci}
+      - {given-names: Chi, family-names: Chen}
+    journal: "Electrochimica Acta"
+    volume: 167
+    start: 439
+    end: 454
+    year: 2015
+    doi: "10.1016/j.electacta.2015.03.123"
+  - type: article
+    title: "Bayesian and hierarchical Bayesian based regularization for deconvolving the distribution of relaxation times from electrochemical impedance spectroscopy data"
+    authors:
+      - {given-names: Mohammed B., family-names: Effat}
+      - {given-names: Francesco, family-names: Ciucci}
+    journal: "Electrochimica Acta"
+    volume: 247
+    start: 1117
+    end: 1129
+    year: 2017
+    doi: "10.1016/j.electacta.2017.07.050"
+  - type: article
+    title: "A Bayesian view on the Hilbert transform and the Kramers-Kronig transform of electrochemical impedance data: probabilistic estimates and quality scores"
+    authors:
+      - {given-names: Jiapeng, family-names: Liu}
+      - {given-names: Ting Hei, family-names: Wan}
+      - {given-names: Francesco, family-names: Ciucci}
+    journal: "Electrochimica Acta"
+    volume: 357
+    start: 136864
+    year: 2020
+    doi: "10.1016/j.electacta.2020.136864"

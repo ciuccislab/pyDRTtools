@@ -1,0 +1,119 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pyDRTtools"
+dynamic = ["version"]
+description = "pyDRTtools: a Python toolbox to deconvolve the distribution of relaxation times (DRT) from electrochemical impedance spectroscopy data"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+    { name = "Francesco Ciucci", email = "francesco.ciucci@uni-bayreuth.de" },
+    { name = "Adeleke Maradesa" },
+    { name = "Baptiste Py" },
+    { name = "Ting Hei Wan" },
+    { name = "Mohammed B. Effat" },
+]
+keywords = ["electrochemistry", "impedance spectroscopy", "distribution of relaxation times", "DRT", "EIS"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Operating System :: OS Independent",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Chemistry",
+]
+# core (headless) dependencies; the GUI stack is an optional extra
+dependencies = [
+    "numpy>=1.26,<3",
+    "scipy>=1.16.2,<2",
+    "pandas>=2.2.2,<4",
+    "threadpoolctl>=3.5",
+]
+
+[project.optional-dependencies]
+gui = [
+    "PyQt5>=5.15",
+    "matplotlib>=3.7.3",
+]
+docs = [
+    "mkdocs>=1.6",
+    "mkdocstrings[python]>=0.27",
+]
+test = [
+    "hypothesis>=6.114",
+    "matplotlib>=3.7.3",
+    "pytest>=7.3.2",
+]
+release = [
+    "build>=0.10",
+    "twine>=6.2",
+]
+dev = [
+    "pyDRTtools[gui,test,release]",
+    "ipykernel>=6.29",
+    "nbconvert>=7.16",
+    "pre-commit>=3.5",
+    "ruff>=0.15,<0.16",
+    "setuptools>=77",
+]
+
+[project.urls]
+Homepage = "https://github.com/ciuccislab/pyDRTtools"
+Documentation = "https://ciuccislab.github.io/pyDRTtools/"
+"Source Code" = "https://github.com/ciuccislab/pyDRTtools"
+"Bug Tracker" = "https://github.com/ciuccislab/pyDRTtools/issues"
+
+[project.scripts]
+launchGUI = "pyDRTtools.cli:main"
+pyDRTtools = "pyDRTtools.cli:main"
+
+[tool.setuptools]
+# The data folders are listed as (namespace) packages, as setuptools expects for package data in subfolders.
+packages = ["pyDRTtools", "pyDRTtools.assets", "pyDRTtools.example_data"]
+
+[tool.setuptools.dynamic]
+version = { attr = "pyDRTtools._version.__version__" }
+
+[tool.setuptools.package-data]
+pyDRTtools = ["py.typed", "*.pyi"]
+"pyDRTtools.assets" = ["*.png"]
+"pyDRTtools.example_data" = ["*.csv"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# --strict-markers rejects undeclared ``pytest.mark`` decorators.
+addopts = ["--strict-markers", "-m", "not slow"]
+markers = [
+    "slow: long-running tests, excluded from the default suite",
+    "gui: tests requiring the optional GUI stack or headless Qt event handling",
+    "property: Hypothesis-driven numerical invariants",
+]
+# A warning of the package that no test expects fails that test. pyDRTtools attributes its warnings to the line
+# that called it, so in the test suite they carry the module name of the test file (or of conftest), not
+# "pyDRTtools": the filters match the caller's module. Warnings that NumPy, SciPy or Matplotlib attribute to
+# themselves are left to pytest's summary. test_gui is exempt: three of its import tests read a column of
+# positive imaginary values without expecting the sign-convention warning, which would stop the import.
+filterwarnings = [
+    "error::RuntimeWarning:(test_(?!gui)|conftest)",
+    "error::UserWarning:(test_(?!gui)|conftest)",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["tutorial"]
+
+[tool.ruff.lint]
+# Default rules (E4, E7, E9, F) plus import sorting, syntax for the supported
+# Python versions and unused noqa directives.
+extend-select = ["I", "UP", "RUF100"]
+# E731/E741 are ignored deliberately: rewriting the lambda definitions and
+# renaming single-letter mathematical variables would touch numerical code
+# paths for purely stylistic reasons.
+ignore = ["E731", "E741"]

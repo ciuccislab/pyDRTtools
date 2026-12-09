@@ -1,0 +1,75 @@
+name: Release
+
+# A version tag runs the full CI, builds the sdist and the wheel and uploads
+# them to TestPyPI. Publishing to PyPI is a manual step after checking them.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  validate:
+    name: Validate release commit
+    uses: ./.github/workflows/ci.yml
+    with:
+      full-validation: true
+
+  build:
+    name: Build and check distributions
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@42375524e23c412d93fb67b49958b491fce71c38 # v5.4.0
+        with:
+          python-version: "3.12"
+      - name: Check that the tag and CITATION.cff match the package version and the tag date
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION=$(python -c "import runpy; print(runpy.run_path('pyDRTtools/_version.py')['__version__'])")
+          test "${TAG#v}" = "$VERSION" || { echo "tag $TAG does not match version $VERSION"; exit 1; }
+          CITED=$(sed -n 's/^version: *//p' CITATION.cff)
+          test "$CITED" = "$VERSION" || { echo "CITATION.cff version $CITED does not match $VERSION"; exit 1; }
+          DATED=$(sed -n 's/^date-released: *//p' CITATION.cff | tr -d '"')
+          # checkout stores the tag as a lightweight tag on the commit, whose date is the commit date;
+          # fetching the annotated tag itself gives the date it was tagged.
+          git fetch --no-tags --force origin "+refs/tags/$TAG:refs/tags/$TAG"
+          TAGGED=$(git for-each-ref --format='%(creatordate:short)' "refs/tags/$TAG")
+          test "$DATED" = "$TAGGED" || { echo "CITATION.cff date-released $DATED is not the tag date $TAGGED"; exit 1; }
+      - name: Build wheel and sdist
+        run: |
+          python -m pip install --upgrade pip build twine
+          python -m build
+          python -m twine check dist/*
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: distributions
+          if-no-files-found: error
+          path: dist/*
+
+  testpypi:
+    name: Upload to TestPyPI
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: testpypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: distributions
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@cef221092ed1bacb1cc03d23a2d87d1d172e277b # v1.14.0
+        with:
+          repository-url: https://test.pypi.org/legacy/
