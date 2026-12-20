@@ -20,7 +20,7 @@ from .exceptions import SolverError
 from .options import check_peak_count
 from .pretreatment import discard_high_freq_inductive
 from .progress import report_progress
-from .results import PeakAnalysisResult
+from .results import SEED_ON_DRT_MAXIMUM, SEED_ON_RESIDUAL, PeakAnalysisResult
 from .run_warnings import collect_run_warnings, warn_in_run
 
 _MATERIALLY_POOR_RELATIVE_L2_WARNING = 0.25
@@ -83,7 +83,7 @@ def _bounded_least_squares(target, log_tau, x0, bounds, tick):
 
 
 def _seed(residual, tau_vec, thresholds, selection_policy, first, floor, drt_maxima=()):
-    """Seed of the next Gaussian, its half width at half maximum and whether it sits on a maximum of the DRT.
+    """Seed of the next Gaussian and its half width at half maximum.
 
     The seed is a candidate whose ``basin_bounds`` bound the centre of the fit; it is ``None`` if no positive
     residual is left. Its height and half-maximum window are those of ``residual``.
@@ -99,7 +99,6 @@ def _seed(residual, tau_vec, thresholds, selection_policy, first, floor, drt_max
     chosen = None
     if selection_policy != "most_prominent":
         chosen = next((maximum for maximum in drt_maxima if residual[maximum.index] > floor), None)
-    on_drt_maximum = chosen is not None
     if chosen is None:
         maxima = peaks.detect_peak_candidates(
             residual, tau_vec, **(thresholds if first else {"height_threshold": floor})
@@ -111,7 +110,7 @@ def _seed(residual, tau_vec, thresholds, selection_policy, first, floor, drt_max
     else:
         index, prominence = int(np.argmax(residual)), 0.0
     if not residual[index] > floor:
-        return None, None, False
+        return None, None
     left, right = peaks.half_maximum_window(residual, log_tau, index)
     grid = np.arange(log_tau.size, dtype=float)
     left_index, right_index = np.interp([left, right], log_tau, grid)
@@ -132,7 +131,7 @@ def _seed(residual, tau_vec, thresholds, selection_policy, first, floor, drt_max
         basin_bounds=center_bounds,
         width_log_tau=float(right - left),
     )
-    return candidate, half_width, on_drt_maximum
+    return candidate, half_width
 
 
 def _initial_parameters(seed, half_width, bounds, gamma_max):
@@ -155,8 +154,11 @@ def _fit(gamma, tau_vec, thresholds, options, progress_callback):
 
     The least-squares problems fit ``gamma / max(gamma)``; their amplitudes are scaled back at the end.
 
-    Returns the candidates of the DRT, the seeds, the physical parameters in increasing-centre order and the
-    optimizer diagnostics.
+    A seed on one of the candidates of the DRT not taken by an earlier seed has the origin ``"drt_maximum"``, any
+    other ``"residual"``. Under a frequency-ordered policy these are the seeds the warning counts.
+
+    Returns the candidates of the DRT, the seeds, the physical parameters in increasing-centre order, the seed
+    origin of each component in that order and the optimizer diagnostics.
     """
 
     def counter(phase, message):
@@ -190,15 +192,14 @@ def _fit(gamma, tau_vec, thresholds, options, progress_callback):
             ),
         )
     )
-    seeds, sequential_results = [], []
-    on_drt_maxima = 0
+    seeds, origins, sequential_results = [], [], []
+    # The candidates that no seed has taken yet: a seed on one, whichever policy chose it, is a maximum that the DRT
+    # itself shows (each counts once); any other seed only the residual of the earlier components shows.
+    untaken = {candidate.index for candidate in candidates}
     parameters = np.empty((0, 3), dtype=float)
     for k in range(N_peaks):
         residual = gamma - gamma_max * peaks.gaussian_sum(parameters, log_tau_row)
-        seed, half_width, on_drt_maximum = _seed(
-            residual, tau_vec, thresholds, selection_policy, k == 0, floor, drt_maxima
-        )
-        on_drt_maxima += on_drt_maximum
+        seed, half_width = _seed(residual, tau_vec, thresholds, selection_policy, k == 0, floor, drt_maxima)
         if seed is None:
             raise ValueError(
                 f"Requested {N_peaks} peaks, but no positive residual is left after {k}: the DRT is fitted by "
@@ -213,8 +214,11 @@ def _fit(gamma, tau_vec, thresholds, options, progress_callback):
             tick,
         )
         seeds.append(seed)
+        origins.append(SEED_ON_DRT_MAXIMUM if seed.index in untaken else SEED_ON_RESIDUAL)
+        untaken.discard(seed.index)
         sequential_results.append(result)
         parameters = np.vstack([parameters, result.x])
+    on_drt_maxima = origins.count(SEED_ON_DRT_MAXIMUM)
     if not candidates:
         warn_in_run(
             f"No maximum of the DRT passed the peak thresholds: all {N_peaks} components were seeded on the residual."
@@ -250,7 +254,8 @@ def _fit(gamma, tau_vec, thresholds, options, progress_callback):
     parameters = parameters.copy()
     parameters[:, 0] *= np.sqrt(gamma_max)
     order = np.argsort(parameters[:, 1], kind="stable")
-    return candidates, tuple(sorted(seeds, key=lambda c: (c.log_tau_center, c.index))), parameters[order], diagnostics
+    seeds = tuple(sorted(seeds, key=lambda c: (c.log_tau_center, c.index)))
+    return candidates, seeds, parameters[order], tuple(origins[i] for i in order), diagnostics
 
 
 def execute_peak_analysis(entry, options, progress_callback=None):
@@ -271,10 +276,10 @@ def execute_peak_analysis(entry, options, progress_callback=None):
         The fitted peaks and the ridge DRT they were fitted to.
     """
     peak_method, N_peaks = options.peak_method, options.N_peaks
-    # The count is limited by the frequencies that the ridge run fits, so the inductive discard comes first.
-    if options.induct_used == 2:
-        entry = discard_high_freq_inductive(entry)
-    check_peak_count(N_peaks, entry.freq.size)
+    # The count is limited by the frequencies that the ridge run fits, so the inductive discard comes first; the
+    # ridge run discards the same points again and records how many.
+    fitted = discard_high_freq_inductive(entry) if options.induct_used == 2 else entry
+    check_peak_count(N_peaks, fitted.freq.size)
     report_progress(progress_callback, "peak_start", "Starting peak analysis.")
     report_progress(progress_callback, "peak_ridge_start", "Recovering the DRT.")
     simple = simple_run.execute_simple_run(entry, options, progress_callback)
@@ -294,7 +299,7 @@ def execute_peak_analysis(entry, options, progress_callback=None):
     }
 
     with collect_run_warnings() as peak_warnings:
-        candidates, selected_candidates, components, optimizer_diagnostics = _fit(
+        candidates, selected_candidates, components, seed_origins, optimizer_diagnostics = _fit(
             gamma[ascending], out_tau_vec[ascending], thresholds, options, progress_callback
         )
         candidates, selected_candidates = (
@@ -324,6 +329,7 @@ def execute_peak_analysis(entry, options, progress_callback=None):
         column_headings=[f"Gaussian_{i + 1}" for i in range(N_peaks)],
         candidates=candidates,
         selected_candidates=selected_candidates,
+        component_seed_origins=seed_origins,
         component_centers_log_tau=theta_fit_tot[1::3],
         component_amplitudes=theta_fit_tot[0::3] ** 2,
         component_widths_log_tau=1.0 / theta_fit_tot[2::3],

@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import sys
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -13,15 +14,11 @@ from conftest import ROOT
 
 
 def _import_golden():
-    """Import scripts/golden.py for its storage functions, undoing the thread variables it sets for its workers."""
-    environment = dict(os.environ)
+    """Keep the script's worker thread settings local to this import."""
     spec = importlib.util.spec_from_file_location("golden", ROOT / "scripts" / "golden.py")
     module = importlib.util.module_from_spec(spec)
-    try:
+    with patch.object(os, "environ", os.environ.copy()):
         spec.loader.exec_module(module)
-    finally:
-        os.environ.clear()
-        os.environ.update(environment)
     return module
 
 
@@ -170,6 +167,83 @@ def test_cross_machine_check_requires_the_golden_lambda_to_score_as_the_one_sele
     record["selection_excess"] = excess
     problems, _ = golden.compare_cross_machine(golden._record(lambda_value=1e-4), record)
     assert [rule for rule, _ in problems] == [golden.SELECTION_RULE] * mismatch
+
+
+@pytest.mark.parametrize(
+    "field,invalid",
+    [
+        ("theta_real", [-1.0, 2.0]),
+        ("theta_imag", [0.0, 2.0]),
+        ("score_s_HD_re", [0.0, 1.1]),
+        ("tau", [1.0, 1.0]),
+        ("tau", [-1.0, 2.0]),
+    ],
+)
+def test_cross_machine_check_rejects_impossible_values(field, invalid):
+    reference = golden._record(**{field: np.array([0.25, 0.75])})
+    actual = golden._record(**{field: np.array(invalid)})
+    problems, _ = golden.compare_cross_machine(reference, actual)
+    assert any(field in message for _, message in problems)
+
+
+def test_cross_machine_check_rejects_crossed_credible_limits():
+    reference = golden._record(lower_bound=np.array([0.1]), upper_bound=np.array([1.0]))
+    actual = golden._record(lower_bound=np.array([2.0]), upper_bound=np.array([1.0]))
+    problems, _ = golden.compare_cross_machine(reference, actual)
+    assert any("lower_bound" in message for _, message in problems)
+
+
+RECORDED = (
+    "Windows-11-10.0.26300-SP0, Intel64 Family 6 Model 143 Stepping 8, GenuineIntel, Python 3.12.10, "
+    "NumPy 2.5.5 (scipy-openblas 0.3.34.237.2), SciPy 1.18.1"
+)
+
+
+def test_the_check_names_the_parts_of_the_environment_that_differ_from_the_recording():
+    assert golden.fingerprint_differences(RECORDED, RECORDED) == []
+    upgraded = (
+        RECORDED.replace("Python 3.12.10", "Python 3.12.11")
+        .replace("NumPy 2.5.5 (scipy-openblas 0.3.34.237.2)", "NumPy 1.26.0 (openblas 0.3.23.dev)")
+        .replace("SciPy 1.18.1", "SciPy 1.16.2")
+    )
+    assert golden.fingerprint_differences(RECORDED, upgraded) == [
+        ("Python", "3.12.10", "3.12.11"),
+        ("NumPy", "2.5.5 (scipy-openblas 0.3.34.237.2)", "1.26.0 (openblas 0.3.23.dev)"),
+        ("SciPy", "1.18.1", "1.16.2"),
+    ]
+    elsewhere = RECORDED.replace("Windows-11-10.0.26300-SP0", "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64").replace(
+        "Intel64 Family 6 Model 143 Stepping 8, GenuineIntel", "Intel(R) Xeon(R) w5-2455X"
+    )
+    assert [part for part, _, _ in golden.fingerprint_differences(RECORDED, elsewhere)] == ["platform", "CPU"]
+    assert golden.fingerprint_differences("Elsewhere-none", RECORDED) == [("environment", "Elsewhere-none", RECORDED)]
+    assert golden.fingerprint_differences(golden.machine(), golden.machine()) == []
+
+
+INF = float("inf")
+
+
+@pytest.mark.parametrize("mode", ["exact", "loose", "statistical", "unstable", "cross-machine"])
+@pytest.mark.parametrize(
+    ("reference", "actual", "equal"),
+    [
+        (np.array([1.0, INF]), np.array([1.0, INF]), True),
+        (np.array([1.0, -INF]), np.array([1.0, -INF]), True),
+        (np.array([1.0, INF]), np.array([1.0, 2.0]), False),
+        (np.array([1.0, 2.0]), np.array([1.0, INF]), False),
+        (np.array([1.0, INF]), np.array([1.0, -INF]), False),
+        (INF, INF, True),
+        (INF, 2.0, False),
+        (INF, -INF, False),
+    ],
+)
+def test_both_modes_count_equal_infinities_as_equal_and_any_other_infinity_as_a_difference(
+    mode, reference, actual, equal
+):
+    if mode == "cross-machine":
+        problems, _ = golden.compare_cross_machine(golden._record(x=reference), golden._record(x=actual))
+    else:
+        problems = golden.compare_case(mode, golden._record(mode, x=reference), golden._record(mode, x=actual))
+    assert (not problems) == equal, problems
 
 
 def _fixed_lambda_record(change, budget):

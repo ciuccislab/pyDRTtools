@@ -13,6 +13,9 @@ EXPORTS.mkdir(parents=True, exist_ok=True)
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 # The offscreen screen has 100 dpi; at scale 2 the screenshots have a device pixel ratio of 2.08 and stay sharp.
 os.environ.setdefault("QT_SCALE_FACTOR", "2")
+if sys.platform == "win32":
+    # The offscreen platform of Windows reads its fonts from QT_QPA_FONTDIR; without it every text is blank.
+    os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"))
 sys.path.insert(0, str(ROOT))
 
 from PyQt5 import QtCore, QtWidgets  # noqa: E402
@@ -70,6 +73,14 @@ def main():
             time.sleep(0.02)
         pump(10)
         print(f"{label}: {time.monotonic() - t:.1f} s; lambda {ui.lambda_used_entry.text()} R {ui.r_inf_entry.text()}")
+
+    def show_box(d):
+        if sys.platform == "win32" and app.platformName() == "offscreen":
+            # Qt 5.15.2 asks the platform for the system menu of a QMessageBox that it shows, and the offscreen
+            # platform of Windows has none: the process dies with an access violation. The box is shown as the
+            # dialog it is; QMessageBox still sets its size, on the layout request that showing it posts.
+            d.showEvent = lambda event: QtWidgets.QDialog.showEvent(d, event)
+        d.show()
 
     def grab(widget, name):
         widget.grab().save(str(OUT / f"{name}.png"))
@@ -144,7 +155,7 @@ def main():
     pump(10)
     if dialogs:
         d = dialogs[-1]
-        d.show()
+        show_box(d)
         pump()
         d.adjustSize()
         pump()
@@ -156,7 +167,7 @@ def main():
     window.show_details()
     if dialogs:
         d = dialogs[-1]
-        d.show()
+        show_box(d)
         pump()
         grab(d, "dialog_details")
         d.hide()
@@ -197,7 +208,7 @@ def main():
     window.show_details()
     if dialogs:
         d = dialogs[-1]
-        d.show()
+        show_box(d)
         pump()
         grab(d, "dialog_bayes_details")
         d.hide()

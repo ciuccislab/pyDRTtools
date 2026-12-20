@@ -168,8 +168,9 @@ def _note(ax, text):
 
 
 def _legend(ax, **kwargs):
+    # A white box without a border: the grid lines stop at the labels instead of running through them.
     if any(not line.get_label().startswith("_") for line in ax.get_lines()):
-        ax.legend(frameon=False, **kwargs)
+        ax.legend(frameon=True, facecolor="white", edgecolor="none", framealpha=0.9, **kwargs)
 
 
 def plot_nyquist(ax, data):

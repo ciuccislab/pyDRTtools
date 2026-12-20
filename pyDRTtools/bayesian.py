@@ -44,6 +44,15 @@ SELF_TRANSITION_WARNING_FRACTION = 0.05
 TAIL_WIDTH_WARNING_RATIO = 1.5
 # Below this λ a stuck run is blamed on λ itself.
 TINY_LAMBDA = 1e-6
+# Two neighbouring collocation times whose step in ln(tau) is below this fraction of the median step are nearly equal:
+# their basis functions are nearly the same, the posterior is nearly flat along their difference and, where the DRT
+# is near zero, the walls gamma >= 0 of the two are nearly parallel, so HMC trajectories reflect between them. Two
+# frequencies 0.01 % apart below a 20 uH tail: up to 95 of 100 trajectories capped at λ = 1e-2, and λ = 0.1 and 1 did
+# not move the chains either; on a regular grid of the same span and size, none capped. The HMC stall messages, and
+# the convergence warnings of an HMC run whose trajectories reached the cap, then name the two times and the remedies
+# (that grid, the grid without one of the two times, the data without one of the two frequencies), unranked: which
+# changes the fit least depends on the spectrum and on lambda.
+NEARLY_EQUAL_NODE_FRACTION = 0.1
 # The chains start strictly inside gamma >= 0, at the MAP raised by this fraction of the unconstrained marginal sd
 # (bounded by the largest MAP coefficient, see _starts): the MAP lies on the wall gamma = 0 of most coefficients,
 # where trajectories reflect the most. Chains after the first start a further |N(0, 1)| spread higher, so that chains
@@ -158,8 +167,8 @@ def importing_script_in_worker():
 def _sample_parallel(tasks, n_draws, progress_callback):
     """Run one chain per worker process and return ``(results, None)``.
 
-    When the processes could not start or died, the result is ``(None, why)``; ``why`` names the error of
-    the operating system that kept them from starting and is empty for a pool that broke.
+    When the processes could not start or died, the result is ``(None, why)``; ``why`` is the warning that says
+    so, with the error of the operating system that kept them from starting.
     """
     n_chains, total = len(tasks), len(tasks) * n_draws
     # forkserver/spawn never inherit BLAS thread pools.
@@ -167,13 +176,14 @@ def _sample_parallel(tasks, n_draws, progress_callback):
     context = multiprocessing.get_context(method)
     if method == "forkserver":
         context.set_forkserver_preload([])
-    pool, started = None, False
+    pool, started, finished = None, False, 0
+    could_not_start = "parallel=True could not start its worker processes, so the chains ran one after the other, with the same draws."
     try:
         pool = ProcessPoolExecutor(max_workers=min(n_chains, os.cpu_count() or 1), mp_context=context)
         # A process starts with each submission; an error of the operating system up to here is theirs, not a chain's.
         futures = [pool.submit(_run_chain, task) for task in tasks]
         started = True
-        pending, finished = set(futures), 0
+        pending = set(futures)
         while pending:
             done, pending = wait(pending, timeout=PARALLEL_POLL_SECONDS, return_when=FIRST_COMPLETED)
             for future in done:
@@ -195,12 +205,21 @@ def _sample_parallel(tasks, n_draws, progress_callback):
             for process in list((pool._processes or {}).values()):
                 process.terminate()
             pool.shutdown(wait=False, cancel_futures=True)
+        if isinstance(exc, BrokenProcessPool) and finished:
+            return None, (
+                f"parallel=True lost its worker processes after {finished} of {n_chains} chains had finished, so the "
+                "chains ran again one after the other, with the same draws. A worker process ended abruptly, as when "
+                "the system stops it for lack of memory."
+            )
         if isinstance(exc, BrokenProcessPool):
-            return None, ""
+            return None, (
+                f"{could_not_start} The usual causes: the script starts the run outside "
+                '`if __name__ == "__main__":`, or it was read from standard input.'
+            )
         # No semaphores, no room for another process, a socket path that is too long: the chains can still
         # be sampled in this process.
         if not started and isinstance(exc, (OSError, NotImplementedError)):
-            return None, f"{type(exc).__name__}: {exc}"
+            return None, f"{could_not_start} ({type(exc).__name__}: {exc})"
         raise
     pool.shutdown()
     return results, None
@@ -222,17 +241,7 @@ def _sample_chains(Q, r, x0, spread, options, seed, progress_callback):
             tasks = [(Q, r, x0, spread, options, seed, chain, None) for chain, seed in enumerate(seeds)]
             results, why = _sample_parallel(tasks, n_draws, progress_callback)
             if results is None:
-                cause = (
-                    f" ({why})"
-                    if why
-                    else ' The usual causes: the script starts the run outside `if __name__ == "__main__":`, '
-                    "or it was read from standard input."
-                )
-                warn(
-                    "parallel=True could not start its worker processes, so the chains ran one after the other, "
-                    f"with the same draws.{cause}",
-                    RuntimeWarning,
-                )
+                warn(why, RuntimeWarning)
     if results is None:
         results = []
         for chain, seed in enumerate(seeds):
@@ -358,19 +367,28 @@ def _bands(simple, chains, options):
     return out_tau, out
 
 
+def _show_diagnostic(value, threshold, decimals):
+    """Keep the usual precision unless rounding would put a failed check on its cutoff."""
+    shown = f"{value:.{decimals}f}"
+    if value != threshold and float(shown) == threshold:
+        return str(float(value))
+    return shown
+
+
 def _convergence_warnings(diagnostics):
     """Turn the diagnostics into actionable warning strings."""
     found = []
     ess_min = ESS_MIN_PER_CHAIN * diagnostics["n_chains"]
     if not diagnostics["rhat_max"] <= RHAT_MAX:
         found.append(
-            f"R-hat is {diagnostics['rhat_max']:.3f} (> {RHAT_MAX}): the chains disagree; "
+            f"R-hat is {_show_diagnostic(diagnostics['rhat_max'], RHAT_MAX, 3)} (> {RHAT_MAX}): the chains disagree; "
             "increase NMC_sample and burn_in."
         )
     for key, label, part in (("ess_bulk_min", "Bulk", "mean"), ("ess_tail_min", "Tail", "band")):
         if not diagnostics[key] >= ess_min:
             found.append(
-                f"{label} ESS is {diagnostics[key]:.0f} (< {ess_min:.0f}): the {part} is imprecise "
+                f"{label} ESS is {_show_diagnostic(diagnostics[key], ess_min, 0)} (< {ess_min:.0f}): "
+                f"the {part} is imprecise "
                 "(see the bound MCSEs in diagnostics); increase NMC_sample."
             )
     if diagnostics["self_transition_fraction"] > SELF_TRANSITION_WARNING_FRACTION:
@@ -407,8 +425,56 @@ def _tail_warning(simple, out_tau, band):
     )
 
 
-def _stuck_advice(simple, options):
-    """Name the λ and basis of a run whose chains cannot move, and what moves them."""
+def _nearly_equal_nodes(tau):
+    """Return the closest two neighbouring collocation times ``(smaller, larger)`` when they are nearly equal (their
+    step in ``ln(tau)`` below ``NEARLY_EQUAL_NODE_FRACTION`` of the median step), else ``None``."""
+    t = np.sort(np.asarray(tau, dtype=float).ravel())
+    if t.size < 3 or not np.all(np.isfinite(t) & (t > 0.0)):
+        return None
+    steps = np.diff(np.log(t))
+    k = int(np.argmin(steps))
+    if not steps[k] < NEARLY_EQUAL_NODE_FRACTION * float(np.median(steps)):
+        return None
+    return float(t[k]), float(t[k + 1])
+
+
+def _nearly_equal_advice(tau, *, custom=False):
+    """What moves chains that nearly equal collocation times keep from mixing, or ``None`` without such times."""
+    pair = _nearly_equal_nodes(tau)
+    if pair is None:
+        return None
+    t = np.asarray(tau, dtype=float)
+    low, high = np.log10(t.min()), np.log10(t.max())
+    first, second = (f"{value:.5g}" for value in pair)
+    if first == second:
+        first, second = map(str, pair)
+    start, stop = f"{low:.3g}", f"{high:.3g}"
+    if start == stop:
+        start, stop = str(float(low)), str(float(high))
+    regular = f"a regular grid of about the same span and size, tau_grid=np.logspace({start}, {stop}, {t.size})"
+    if custom:
+        origin = "are on the custom grid"
+        remedies = f"Either of these can avoid it: {regular}, or the custom grid without one of the two times."
+    else:
+        origin = f"correspond to frequencies {100.0 * (pair[1] / pair[0] - 1.0):.2g} % apart"
+        remedies = (
+            f"Each of these can avoid it: {regular}; the same grid without one of the two times, as tau_grid; or the "
+            "data without one of the two frequencies."
+        )
+    return (
+        f"Two nearly equal collocation times, {first} s and {second} s, {origin}. "
+        "Their basis functions are nearly the same. Where the DRT is near zero, trajectories can reflect between "
+        f"the nearly parallel walls gamma >= 0. {remedies} Each changes the fit, by an amount that depends on the "
+        "spectrum and on lambda: compare the fits."
+    )
+
+
+def _stuck_advice(simple, options, hmc_reflections=True):
+    """Name the λ and basis of a run whose chains cannot move, and what moves them.
+
+    ``hmc_reflections`` says that HMC trajectories reached the reflection cap; only then are nearly equal collocation
+    times named as a cause.
+    """
     selection = simple.lambda_selection
     lambda_ = selection.lambda_
     if options.rbf_type == "PWL":
@@ -438,6 +504,9 @@ def _stuck_advice(simple, options):
             "at Shape Factor 3.0; a sharp, noise-free single arc can need 0.1 or more, far above what "
             "cross-validation selects there).",
         ]
+    # Nearly equal collocation times come first: when they are the cause, the remedies above alone may not help.
+    if hmc_reflections and (nearly_equal := _nearly_equal_advice(simple.tau, custom=options.tau_grid is not None)):
+        text.insert(1, nearly_equal)
     return " ".join(text)
 
 
@@ -463,10 +532,12 @@ def bayesian_message(diagnostics, warning_texts=()):
         method = f"Rejection sampling (independent draws, {100 * d['proposal_acceptance_rate']:.1f}% of proposals)"
     else:
         method = "Exact HMC"
+    ess_min = ESS_MIN_PER_CHAIN * d["n_chains"]
     lines = [
         f"{method}: {d['n_chains']} chain(s) x {d['draws_per_chain']} retained draws "
-        f"(seed {d['seed']}), {d['runtime_s']:.1f} s. R-hat {d['rhat_max']:.3f}, "
-        f"bulk ESS {d['ess_bulk_min']:.0f}, tail ESS {d['ess_tail_min']:.0f}. "
+        f"(seed {d['seed']}), {d['runtime_s']:.1f} s. R-hat {_show_diagnostic(d['rhat_max'], RHAT_MAX, 3)}, "
+        f"bulk ESS {_show_diagnostic(d['ess_bulk_min'], ess_min, 0)}, "
+        f"tail ESS {_show_diagnostic(d['ess_tail_min'], ess_min, 0)}. "
         f"Noise sigma {sigma} ({noise})."
     ]
     lines += [f"Warning: {text}" for text in warning_texts]
@@ -547,15 +618,15 @@ def _sample(simple, options, progress_callback):
         raise SolverError(
             f"The exact HMC sampler hardly moves: of the first {exc.trajectories} trajectories of a chain, "
             f"{exc.capped} needed more than {exc.max_bounces} wall reflections and {exc.accepted} moved it, so the "
-            f"chains would not mix (more than half capped, or fewer than {hmc.MIXING_MIN_MOVES} moves, stops the "
-            "run). " + _stuck_advice(simple, options) + cap
+            f"mixing check stopped the run (more than half capped, or fewer than {hmc.minimum_moves(exc.trajectories)} "
+            "moves). " + _stuck_advice(simple, options, exc.capped > 0) + cap
         ) from exc
     except hmc.HMCStuckError as exc:
         raise SolverError(
             f"The exact HMC sampler could not move: its first {exc.trajectories} trajectories were all rejected, "
             f"each needing more than {exc.max_bounces} wall reflections or carried through a wall by roundoff, "
             f"while warmup halved trajectory_time after every {hmc.ADAPT_AFTER} straight rejections, down to no "
-            f"less than {hmc.MIN_TRAJECTORY_TIME:.3g}. " + _stuck_advice(simple, options)
+            f"less than {hmc.MIN_TRAJECTORY_TIME:.3g}. " + _stuck_advice(simple, options, exc.capped > 0)
         ) from exc
 
     report_progress(progress_callback, "credible_band_start", "Computing credible bands.", 1, 1)
@@ -587,9 +658,15 @@ def _sample(simple, options, progress_callback):
     if not np.isfinite(diagnostics["rhat_max"]) or diagnostics["ess_bulk_min"] == 0:
         raise SolverError(
             f"The chains did not move: R-hat {diagnostics['rhat_max']:.3g}, bulk ESS "
-            f"{diagnostics['ess_bulk_min']:.0f}. " + _stuck_advice(simple, options)
+            f"{diagnostics['ess_bulk_min']:.0f}. "
+            + _stuck_advice(simple, options, sampler == "hmc" and diagnostics["capped_fraction"] > 0.0)
         )
     found = _convergence_warnings(diagnostics)
+    # Nearly equal collocation times are named only when HMC trajectories reached the cap: on a rejection run, or where
+    # the two times lie on a peak, they are not the cause.
+    capped = sampler == "hmc" and diagnostics["capped_fraction"] > 0.0
+    if found and capped and (nearly_equal := _nearly_equal_advice(simple.tau, custom=options.tau_grid is not None)):
+        found.append(nearly_equal)
     if not diagnostics["blas_repeatable"]:
         found.append(BLAS_NOT_REPEATABLE)
     if (tail := _tail_warning(simple, out_tau, band)) is not None:

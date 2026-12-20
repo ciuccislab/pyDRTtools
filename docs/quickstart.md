@@ -5,7 +5,7 @@ The examples use the spectrum bundled with the package: one ZARC element with
 
 ## The GUI
 
-Run `pyDRTtools`, click **Import**, choose a CSV or TXT file, pick the
+Run `pyDRTtools`, click **Import**, choose a CSV, TXT or ZPlot `.z` file, pick the
 options on the left and click **Simple DRT** in the **Run** box. The
 [user guide](user-guide.md#the-gui) describes every control.
 
@@ -65,7 +65,8 @@ export_eis(result, "eis_fit.csv")    # metadata rows, then freq, the fitted Z', 
 ```
 
 Both tables start with key/value metadata rows (the series L and R, the shape
-factor and the λ selection in `drt.csv`); the header line of `drt.csv` is
+factor and the λ selection in `drt.csv`, where the `L` row also says whether L
+was fitted and the `R` row gives the impedance unit); the header line of `drt.csv` is
 `L,R,tau,gamma` and that of `eis_fit.csv` is
 `freq,mu_Z_re,mu_Z_im,Z_re_res,Z_im_res`. Each export also writes a
 `.metadata.json` sidecar, see [Export](user-guide.md#the-gui).

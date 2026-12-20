@@ -1,10 +1,12 @@
 """Bayesian runner: band, diagnostics, seeding, parallel chains, cancellation and the options it refuses."""
 
 import concurrent.futures.process
+import multiprocessing
 import os
 import re
 import subprocess
 import sys
+import threading
 import types
 import warnings
 
@@ -17,6 +19,7 @@ from conftest import (
     assert_roundoff_equal,
     example_subset,
     expected_warnings,
+    refuse_worker_processes,
     run_python,
     zarc_entry,
 )
@@ -54,6 +57,231 @@ def test_band_is_returned_with_flat_diagnostics(hmc_result):
     assert d["sigma_n_estimated"] and all(s > 0 for s in d["sigma_n"])
     # Twenty draws per chain cannot reach the ESS target, so the run warns but still returns the band.
     assert result.warnings and result.message
+
+
+def test_the_result_docstring_names_every_diagnostics_key_and_hmc_its_default_cap(hmc_result):
+    # Regression: seven keys of result.diagnostics were missing from the docstring of BayesianResult, and the
+    # docstring of the sampler gave a default reflection cap of 5000 for the 10,000 of DEFAULT_MAX_BOUNCES.
+    documented = type(hmc_result).__doc__
+    assert not [key for key in hmc_result.diagnostics if f"``{key}``" not in documented]
+    assert f"max_bounces : int, default={hmc.DEFAULT_MAX_BOUNCES}\n" in hmc.generate_tmg.__doc__
+
+
+def test_a_short_run_that_misses_the_convergence_thresholds_says_so(hmc_result):
+    """T3, fast part. The fast tests sample 2 x 20 draws on purpose; such a run misses the thresholds that the run
+    checks (R-hat <= 1.01, bulk and tail ESS >= 100 per chain), and each miss is a warning of the result."""
+    d = hmc_result.diagnostics
+    ess_min = bayesian.ESS_MIN_PER_CHAIN * d["n_chains"]
+    assert d["rhat_max"] > bayesian.RHAT_MAX and d["ess_bulk_min"] < ess_min and d["ess_tail_min"] < ess_min
+    rhat, bulk, tail = (
+        f"R-hat is {d['rhat_max']:.3f} (> {bayesian.RHAT_MAX})",
+        f"Bulk ESS is {d['ess_bulk_min']:.0f} (< {ess_min:.0f})",
+        f"Tail ESS is {d['ess_tail_min']:.0f} (< {ess_min:.0f})",
+    )
+    for start in (rhat, bulk, tail):
+        assert [text for text in hmc_result.warnings if text.startswith(start)], start
+
+
+@pytest.mark.slow
+def test_the_default_run_on_the_bundled_example_meets_the_convergence_thresholds(worker_processes):
+    """T3, slow part. The default Bayesian run of the bundled example (4 chains of 750 draws, half burn-in) meets the
+    thresholds that the run checks, over seeds 1 to 5: every run has bulk and tail ESS >= 100 per chain, 400 here
+    (the plan asks for 200), the median R-hat is <= 1.01, and a run whose R-hat exceeds 1.01 says so.
+
+    R-hat of a converged run is itself random: one seed can land just above 1.01. The seed of the golden reference,
+    20240601, gives 1.0078 on Windows and 1.0103 on Linux (same NumPy and SciPy, other last bits). Measured over
+    seeds 1 to 5: R-hat 1.0040 to 1.0085 on Windows and 1.0051 to 1.0072 on Linux (median 1.0068 on both), ESS 621
+    or more. Over seeds 1 to 12 the largest is 1.0075 on Linux and 1.0095 on Windows; over seeds 1 to 60 on Windows
+    it is 1.0097, with 13 runs above 1.008 and none above 1.01. Independent draws of this length (4 x 375) give a
+    largest R-hat of 1.0075 in the median over 890 rows, so the margin to 1.01 is the noise of R-hat itself: the
+    test asserts the median, not every run."""
+    entry = api.load_eis_file(EXAMPLE)
+    rhats = []
+    for seed in range(1, 6):
+        with warnings.catch_warnings(record=True):
+            warnings.simplefilter("always")  # a run above 1.01 warns; it is asserted below
+            result = api.run_bayesian(entry, seed=seed, parallel=True)
+        d = result.diagnostics
+        assert (d["n_chains"], d["draws_per_chain"]) == (4, 375)
+        ess_min = bayesian.ESS_MIN_PER_CHAIN * d["n_chains"]
+        assert d["ess_bulk_min"] >= ess_min >= 200 and d["ess_tail_min"] >= ess_min, (seed, d)
+        assert not [text for text in result.warnings if re.match(r"(Bulk ESS|Tail ESS) is ", text)], seed
+        rhat_warned = any(text.startswith("R-hat is ") for text in result.warnings)
+        assert rhat_warned == (not d["rhat_max"] <= bayesian.RHAT_MAX == 1.01), (seed, d["rhat_max"])
+        rhats.append(d["rhat_max"])
+    assert np.median(rhats) <= bayesian.RHAT_MAX, rhats
+
+
+def test_convergence_warnings_show_which_side_of_the_cutoff_the_value_is_on():
+    d = dict(
+        n_chains=4,
+        rhat_max=1.01,
+        ess_bulk_min=400.0,
+        ess_tail_min=400.0,
+        self_transition_fraction=0.0,
+        relative_jitter=0.0,
+    )
+    assert bayesian._convergence_warnings(d) == []
+    d.update(rhat_max=1.01034798461, ess_bulk_min=399.98, ess_tail_min=np.nextafter(400.0, 0.0))
+    rhat, bulk, tail = bayesian._convergence_warnings(d)
+    assert float(rhat.split()[2]) > 1.01
+    assert float(bulk.split()[3]) < 400
+    assert float(tail.split()[3]) < 400
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "warned"),
+    [
+        ("rhat_max", 1.0099, None),
+        ("rhat_max", 1.0101, "R-hat is 1.0101 (> 1.01)"),
+        ("ess_bulk_min", 400.5, None),
+        ("ess_bulk_min", 399.5, "Bulk ESS is 399.5 (< 400)"),
+        ("ess_tail_min", 400.5, None),
+        ("ess_tail_min", 399.5, "Tail ESS is 399.5 (< 400)"),
+    ],
+)
+def test_each_convergence_check_warns_alone_just_past_its_cut_and_not_just_inside_it(key, value, warned):
+    # Constructed diagnostics, one quantity at a time on either side of its cut, the others well inside theirs.
+    d = dict(n_chains=4, rhat_max=1.001, ess_bulk_min=1500.0, ess_tail_min=1500.0)
+    d.update(self_transition_fraction=0.0, relative_jitter=0.0, **{key: value})
+    found = bayesian._convergence_warnings(d)
+    assert [text.split(":")[0] for text in found] == ([warned] if warned else [])
+
+
+def test_nearby_custom_nodes_are_not_attributed_to_measurements():
+    tau = [1e-8, 1.00001e-8, 1.001e-8, 1.002e-8, 1.003e-8]
+    text = bayesian._nearly_equal_advice(tau, custom=True)
+    assert "frequenc" not in text and "custom" in text
+    assert "1e-08 s and 1e-08 s" not in text
+    low, high, size = re.search(r"np.logspace\(([^,]+), ([^,]+), (\d+)\)", text).groups()
+    grid = np.logspace(float(low), float(high), int(size))
+    assert grid.size == len(tau) and np.all(np.diff(grid) > 0)
+    np.testing.assert_allclose(grid[[0, -1]], [min(tau), max(tau)], rtol=1e-12, atol=0)
+
+
+@pytest.mark.parametrize("one_move", [True, False])
+def test_a_short_chain_stopped_by_roundoff_reports_the_actual_move_cutoff(monkeypatch, one_move):
+    # One acceptance isolates the move-count check. With no moves, the consecutive rejection check fires first.
+    accepted = iter([one_move] + [False] * 39)
+    monkeypatch.setattr(hmc, "_trajectory", lambda *args: (args[3] if next(accepted) else None, 0))
+    with pytest.raises(SolverError) as info, warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        api.run_bayesian(
+            _nearly_equal_frequencies(),
+            NMC_sample=40,
+            burn_in=20,
+            seed=1,
+            induct_used=0,
+            cv_type="custom",
+            reg_param=1e-2,
+            sampler="hmc",
+        )
+    if one_move:
+        assert "fewer than 2 moves" in str(info.value)
+    else:
+        assert "40 trajectories were all rejected" in str(info.value)
+    assert "Two nearly equal" not in str(info.value)
+
+
+def _nearly_equal_frequencies():
+    """The reference example of the inductive-tail checks, its second frequency 0.01 % below the first."""
+    freq = np.logspace(6.0, -2.0, 65)
+    freq[1] = 0.9999 * freq[0]
+    z = 0.8 + 3.0 / (1.0 + (2j * np.pi * freq * 0.02) ** 0.8) + 2j * np.pi * freq * 20e-6
+    return api.EIS_object(freq, z.real, z.imag)
+
+
+def test_a_stuck_run_on_nearly_equal_frequencies_names_them_and_a_regular_tau_grid():
+    # Regression: two collocation times 0.01 % apart give two nearly equal basis functions, so the sampler's walls
+    # gamma >= 0 are nearly parallel and most trajectories reach the reflection cap, with or without the inductance.
+    # 2.5.3 advised only a larger lambda or a narrower basis; lambda = 0.1 and 1 did not move these chains either.
+    with pytest.raises(SolverError) as info, warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # the fit without inductance warns about the inductive tail
+        api.run_bayesian(
+            _nearly_equal_frequencies(),
+            NMC_sample=100,
+            burn_in=50,
+            seed=1,
+            induct_used=0,
+            cv_type="custom",
+            reg_param=1e-2,
+        )
+    text = str(info.value)
+    # The default grid: 1/(2 pi f), extended by 0.8 decade at the slow end, 72 nodes.
+    assert "Two nearly equal collocation times, 1.5915e-07 s and 1.5917e-07 s" in text
+    assert "frequencies 0.01 % apart" in text and "tau_grid=np.logspace(-6.8, 2.08, 72)" in text
+    # Three remedies, none ranked first: which changes the fit least depends on the spectrum. With the selected lambda,
+    # on the sharp RC of tests/fixtures the regular grid moved the peak by 15 % of its height, the data without one of
+    # the two frequencies by about 2 % and the grid without one node by 1.7 %; on this spectrum every remedy moved it by
+    # less than 0.03 %, the regular grid least.
+    assert "the same grid without one of the two times, as tau_grid" in text
+    assert "the data without one of the two frequencies" in text
+    assert "Each changes the fit" in text and "compare the fits" in text
+    # Named right after the λ and basis of the run, before the remedies of 2.5.3, which stay.
+    assert text.index("Two nearly equal") < text.index("What moves the chains") < text.index("max_bounces")
+
+
+def test_a_run_that_does_not_converge_on_nearly_equal_frequencies_names_them():
+    # Regression: with the inductance fitted the chains move but do not mix (R-hat 1.30, tail ESS 0); 2.5.3 only
+    # advised more draws.
+    with warnings.catch_warnings(record=True):
+        warnings.simplefilter("always")
+        result = api.run_bayesian(
+            _nearly_equal_frequencies(),
+            NMC_sample=100,
+            burn_in=50,
+            seed=1,
+            induct_used=1,
+            cv_type="custom",
+            reg_param=1e-2,
+        )
+    assert not result.diagnostics["rhat_max"] <= bayesian.RHAT_MAX
+    named = [text for text in result.warnings if text.startswith("Two nearly equal collocation times")]
+    assert len(named) == 1 and "tau_grid=np.logspace(-6.8, 2.08, 72)" in named[0]
+
+
+def test_nearly_equal_times_that_do_not_stall_hmc_are_not_named():
+    # Regression of the note itself: the sharp single RC has two collocation times 0.42 % apart on its peak, where
+    # they do no harm. A short run there takes the rejection sampler and misses the thresholds; its warnings must not
+    # blame reflections between walls that no trajectory met.
+    sharp = ROOT / "tests" / "fixtures" / "A_RC_Ohm_Ohm.csv"
+    options = {"rbf_type": "Gaussian", "der_used": "1st order", "shape_control": "FWHM Coefficient", "coeff": 0.5}
+    with warnings.catch_warnings(record=True):
+        warnings.simplefilter("always")
+        result = api.run_bayesian(
+            sharp, cv_type="custom", reg_param=1e-2, NMC_sample=400, n_chains=2, seed=1, induct_used=1, **options
+        )
+    assert bayesian._nearly_equal_nodes(result.simple.tau) is not None and result.diagnostics["sampler"] == "rejection"
+    assert any(text.startswith(("R-hat is ", "Tail ESS is ")) for text in result.warnings)
+    assert not [text for text in result.warnings if text.startswith("Two nearly equal collocation times")]
+
+
+def test_the_nearly_equal_times_are_found_only_where_they_are():
+    tau = 1.0 / _nearly_equal_frequencies().freq
+    assert bayesian._nearly_equal_nodes(tau) == pytest.approx((1e-6, 1e-6 / 0.9999), rel=1e-15)
+    assert bayesian._nearly_equal_nodes(1.0 / np.logspace(6.0, -2.0, 65)) is None
+    # A grid refined fourfold in one decade is not a near duplicate: only steps below a tenth of the median count.
+    assert bayesian._nearly_equal_nodes(np.concatenate((np.logspace(-6, -5, 41), np.logspace(-4.9, 2, 70)))) is None
+
+
+def test_the_regular_tau_grid_that_the_message_names_lets_the_chains_mix():
+    # Characterization of the remedy: the same spectrum and options on the grid that the messages name. No trajectory
+    # reaches the cap (17 % on the default grid); 3000 draws meet the thresholds (measured R-hat 1.001; the default
+    # 750 gave 1.015, 1.008 and 1.006 for seeds 1 to 3).
+    result = api.run_bayesian(
+        _nearly_equal_frequencies(),
+        induct_used=1,
+        cv_type="custom",
+        reg_param=1e-2,
+        tau_grid=np.logspace(-6.8, 2.08, 72),
+        seed=1,
+        NMC_sample=3000,
+        burn_in=500,
+    )
+    d = result.diagnostics
+    assert d["capped_fraction"] == 0.0
+    assert d["rhat_max"] <= bayesian.RHAT_MAX and d["ess_bulk_min"] >= 400 and d["ess_tail_min"] >= 400
+    assert result.warnings == ()
 
 
 def test_the_band_summarizes_exactly_the_draws_after_burn_in(hmc_result):
@@ -210,10 +438,19 @@ def test_a_run_says_when_its_blas_cannot_repeat_the_seed(monkeypatch, repeatable
     assert result.warnings.count(MKL_WARNING) <= 1
 
 
-def test_parallel_chains_give_the_sequential_draws(hmc_result):
+def test_parallel_chains_give_the_sequential_draws(hmc_result, worker_processes, monkeypatch):
+    in_this_process = []
+
+    def counted(*args, **kwargs):
+        in_this_process.append(1)
+        return generate_tmg(*args, **kwargs)
+
+    generate_tmg = hmc.generate_tmg
+    monkeypatch.setattr(hmc, "generate_tmg", counted)  # workers import the module afresh, without this patch
     parallel = _run(parallel=True)
     assert np.array_equal(parallel.Xs_gamma_chains, hmc_result.Xs_gamma_chains)
     np.testing.assert_array_equal(parallel.lower_bound, hmc_result.lower_bound)
+    assert in_this_process == []  # every chain ran in a worker process, none here
 
 
 def test_cancellation_stops_within_one_trajectory(hmc_result):
@@ -229,12 +466,13 @@ def test_cancellation_stops_within_one_trajectory(hmc_result):
     assert draws == [1, 2, 3, 4, 5]
 
 
-def test_parallel_cancellation_does_not_wait_for_a_chain_to_finish():
-    events = []
+def test_parallel_cancellation_does_not_wait_for_a_chain_to_finish(worker_processes):
+    events, workers, before = [], set(), set(multiprocessing.active_children())
 
     def callback(event):
         if event.phase.startswith("sampler_"):
             events.append(event.phase)
+            workers.update(set(multiprocessing.active_children()) - before)
             return False
 
     # Chains of 20000 draws take minutes: the cancel is asked for while they run, twice a second.
@@ -242,10 +480,16 @@ def test_parallel_cancellation_does_not_wait_for_a_chain_to_finish():
     with pytest.raises(CancelledByCallback):
         api.run_bayesian(example_subset(), **long_chains, parallel=True, progress_callback=callback)
     assert events == ["sampler_waiting"]
+    assert len(workers) == min(3, os.cpu_count()) and os.getpid() not in {worker.pid for worker in workers}
+    for worker in workers:  # the cancel stopped them: none is left running, nor waited for at exit
+        worker.join(timeout=30)
+    assert not [worker for worker in workers if worker.is_alive()]
 
 
 @pytest.mark.parametrize("source", ["file", "stdin"])
-def test_parallel_chains_that_cannot_start_their_processes_run_sequentially_and_say_so(tmp_path, source):
+def test_parallel_chains_that_cannot_start_their_processes_run_sequentially_and_say_so(
+    tmp_path, worker_processes, source
+):
     # A script without the __main__ guard would run again, whole, in every worker, and one read from standard
     # input would fail with a SolverError about a terminated process pool: the chains run sequentially instead.
     out = tmp_path / "draws.npy"
@@ -275,6 +519,41 @@ def test_parallel_chains_that_cannot_start_their_processes_run_sequentially_and_
     assert np.array_equal(np.load(out), _run().Xs_gamma_chains)
 
 
+def test_parallel_chains_the_host_refuses_run_sequentially_with_the_serial_draws(monkeypatch, hmc_result):
+    # A sandbox that forbids the fork server's AF_UNIX socket (the 2.5.1 audit) or a denied CreateProcess (Windows).
+    error = refuse_worker_processes(monkeypatch)
+    fallback = (
+        "parallel=True could not start its worker processes, so the chains ran one after the other, "
+        f"with the same draws. ({error})"
+    )
+    with expected_warnings(f"^{re.escape(fallback)}$", *FEW_DRAWS["required"], allowed=FEW_DRAWS["allowed"]):
+        result = api.run_bayesian(example_subset(), **SMALL, parallel=True)
+    assert error.startswith("PermissionError: ")
+    assert np.array_equal(result.Xs_gamma_chains, hmc_result.Xs_gamma_chains)
+    np.testing.assert_array_equal(result.lower_bound, hmc_result.lower_bound)
+
+
+def test_on_a_host_that_refuses_worker_processes_the_tests_that_need_them_skip_and_say_why():
+    tests = [
+        "test_parallel_chains_give_the_sequential_draws",
+        "test_parallel_cancellation_does_not_wait_for_a_chain_to_finish",
+        "test_parallel_chains_that_cannot_start_their_processes_run_sequentially_and_say_so",
+    ]
+    done = subprocess.run(
+        [sys.executable, "-m", "pytest", "--refuse-worker-processes", "-p", "no:cacheprovider", "-rs", "-q"]
+        + [f"tests/test_bayesian.py::{test}" for test in tests],
+        capture_output=True,
+        encoding="utf-8",
+        cwd=ROOT,
+        env={**os.environ, "PYTHONPATH": str(ROOT), "PYTHONUTF8": "1"},
+    )
+    assert done.returncode == 0 and re.search(r"^4 skipped in ", done.stdout, re.M), done.stdout
+    # -rs lists each reason with the number of tests it skipped: the reason and the error of the host.
+    reason = r"this host refuses the worker processes of parallel chains \(PermissionError: \S.*\)"
+    skipped = re.findall(rf"^SKIPPED \[(\d+)\] .*?: {reason}", done.stdout, re.M)
+    assert sum(map(int, skipped)) == 4, done.stdout
+
+
 @pytest.mark.parametrize(
     ("stage", "error"),
     [
@@ -292,6 +571,36 @@ def test_parallel_chains_whose_processes_the_system_refuses_run_sequentially_and
 
     monkeypatch.setattr(concurrent.futures.process.ProcessPoolExecutor, stage, refused)
     fallback = rf"could not start its worker processes, .*\({type(error).__name__}: {error}\)"
+    with expected_warnings(fallback, *FEW_DRAWS["required"], allowed=FEW_DRAWS["allowed"]):
+        result = api.run_bayesian(example_subset(), **SMALL, parallel=True)
+    assert np.array_equal(result.Xs_gamma_chains, hmc_result.Xs_gamma_chains)
+
+
+def test_a_pool_that_breaks_after_a_chain_finished_is_not_reported_as_one_that_could_not_start(monkeypatch, hmc_result):
+    # A pool whose processes started and finished a chain, and then lost one (killed by the system, out of memory):
+    # the chains run again sequentially, with the same draws, and the warning says what happened.
+    class PoolThatBreaks:
+        def __init__(self, *args, **kwargs):
+            self._processes = {}
+
+        def submit(self, function, task):
+            future = concurrent.futures.Future()
+            if task[6] == 0:
+                future.set_result(function(task))
+            else:
+                broken = concurrent.futures.process.BrokenProcessPool("a process was terminated abruptly")
+                threading.Timer(0.1, future.set_exception, [broken]).start()
+            return future
+
+        def shutdown(self, wait=True, cancel_futures=False):
+            pass
+
+    monkeypatch.setattr(bayesian, "ProcessPoolExecutor", PoolThatBreaks)
+    fallback = (
+        "^parallel=True lost its worker processes after 1 of 2 chains had finished, so the chains ran again one "
+        "after the other, with the same draws. A worker process ended abruptly, as when the system stops it for lack "
+        "of memory.$"
+    )
     with expected_warnings(fallback, *FEW_DRAWS["required"], allowed=FEW_DRAWS["allowed"]):
         result = api.run_bayesian(example_subset(), **SMALL, parallel=True)
     assert np.array_equal(result.Xs_gamma_chains, hmc_result.Xs_gamma_chains)
@@ -363,8 +672,10 @@ def test_a_tiny_lower_end_selection_falls_back_to_blocked_kf_1se_in_one_pass_and
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")
 def test_an_explicit_opt_out_of_the_fallback_keeps_the_lower_end_and_reports_the_stuck_sampler():
     # fallback_on_boundary=False is respected, as cv_type='custom' is: the run keeps mGCV's 1e-8 (legacy grid 1/f).
+    # 100 draws, so that the mixing check counts 100 trajectories: with 60 the run completed for up to 2 of seeds 1
+    # to 20 on each stack, with 100 it stopped for all 20 on Windows and Linux, both stacks each.
     with pytest.raises(SolverError, match=STUCK) as info:
-        api.run_bayesian(LIB, NMC_sample=60, burn_in=30, n_chains=2, seed=1, fallback_on_boundary=False, **LEGACY_GRID)
+        api.run_bayesian(LIB, NMC_sample=100, burn_in=50, n_chains=2, seed=1, fallback_on_boundary=False, **LEGACY_GRID)
     selection = info.value.details["simple_result"].lambda_selection
     assert (selection.requested_method, selection.effective_method) == ("mGCV", "mGCV")
     assert selection.at_boundary and selection.lambda_ < 1.1e-8 and selection.fallback_reason == ""
@@ -373,10 +684,10 @@ def test_an_explicit_opt_out_of_the_fallback_keeps_the_lower_end_and_reports_the
 
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")
 def test_a_custom_tiny_lambda_is_kept_and_reports_the_stuck_sampler():
-    # The legacy grid 1/f, on which HMC cannot move at 1e-8 on this spectrum.
+    # The legacy grid 1/f, on which HMC cannot move at 1e-8 on this spectrum. 100 draws, as in the test above.
     with pytest.raises(SolverError, match=STUCK) as info:
         api.run_bayesian(
-            LIB, NMC_sample=60, burn_in=30, n_chains=2, seed=1, cv_type="custom", reg_param=1e-8, **LEGACY_GRID
+            LIB, NMC_sample=100, burn_in=50, n_chains=2, seed=1, cv_type="custom", reg_param=1e-8, **LEGACY_GRID
         )
     simple = info.value.details["simple_result"]
     assert isinstance(simple, SimpleResult) and simple.lambda_value == 1e-8
@@ -621,6 +932,25 @@ def test_the_default_burn_in_is_half_of_the_draws():
     assert api.BayesianOptions(NMC_sample=200, burn_in=20).burn_in == 20
     with pytest.raises(OptionError, match="at least 6 draws"):
         api.BayesianOptions(NMC_sample=10)
+
+
+def test_an_nmc_sample_override_on_an_options_object_keeps_the_default_half_burn_in():
+    """``BayesianOptions`` stores the resolved burn-in (375 of 750). An override of ``NMC_sample`` alone carried that
+    number over: 2000 draws kept a burn-in of 375, and 300 draws were refused for a ``burn_in`` the user never set."""
+    options = api.BayesianOptions()
+    assert (options.NMC_sample, options.burn_in) == (750, 375)
+    assert (
+        api.build_options("bayesian", options, NMC_sample=2000).burn_in == api.BayesianOptions(NMC_sample=2000).burn_in
+    )
+    assert api.build_options("bayesian", options, NMC_sample=300).burn_in == 150
+    assert api.build_options("bayesian", options, NMC_sample=11).burn_in == 5
+    # A burn-in that is not the half of the draws was chosen, and stays; so does one given with the override.
+    assert api.build_options("bayesian", api.BayesianOptions(burn_in=100), NMC_sample=2000).burn_in == 100
+    assert api.build_options("bayesian", options, NMC_sample=2000, burn_in=375).burn_in == 375
+    assert api.build_options("bayesian", options, seed=3).burn_in == 375  # another override leaves it alone
+    # Without an options object there is no stored burn-in to look at.
+    assert api.build_options("bayesian", NMC_sample=100).burn_in == 50
+    assert api.build_options("bayesian", NMC_sample=100, burn_in=10).burn_in == 10
 
 
 def test_the_start_is_interior_although_most_map_coefficients_are_zero():

@@ -9,7 +9,8 @@ import numpy as np
 
 from . import grid_diagnostics, lambda_selection, ridge_core
 from .exceptions import SolverError
-from .pretreatment import discard_high_freq_inductive
+from .options import RE_DATA
+from .pretreatment import discard_high_freq_inductive, unmodelled_inductive_tail_message
 from .progress import report_progress
 from .results import SimpleResult
 from .run_warnings import collect_run_warnings, warn_in_run
@@ -40,10 +41,16 @@ def execute_simple_run(entry, options, progress_callback=None, *, posterior=Fals
     """
     # The unit of the resistances that the notes and warnings quote, read before the entry may be replaced.
     unit = grid_diagnostics.resistance_unit(entry.impedance_unit)
+    measured = entry.freq.size
     if options.induct_used == 2:
         entry = discard_high_freq_inductive(entry)
     # The run's own warnings stay with the result; they are shown where they are raised.
     with collect_run_warnings() as run_warnings:
+        # The nonnegative DRT gives Z'' <= 0: without L, a fit of the imaginary part cannot follow an inductive tail.
+        if options.induct_used == 0 and options.data_used != RE_DATA:
+            message = unmodelled_inductive_tail_message(entry, unit)
+            if message is not None:
+                warn_in_run(message, UserWarning)
         report_progress(progress_callback, "simple_start", "Starting Simple run.")
         report_progress(progress_callback, "simple_prepare_start", "Preparing the ridge system.")
         prepared = ridge_core.prepare_ridge_system(entry, options)
@@ -91,8 +98,10 @@ def execute_simple_run(entry, options, progress_callback=None, *, posterior=Fals
             if zero_drt and grid_sensitivity is not None:
                 grid_sensitivity = dataclasses.replace(grid_sensitivity, level=None)
         level = None if grid_sensitivity is None else grid_sensitivity.level
-        # A graded comparison of a fast end that the edge warning flags already adds its numbers to that warning.
-        comparison = grid_diagnostics.grid_sensitivity_sentence(grid_sensitivity, unit) if level and fast_edge else None
+        # A graded comparison of a fast end that the edge warning flags already adds its numbers to that warning; at the
+        # band limit any comparison does, since what moved there is all that the warning can report.
+        quoted = fast_edge and (level is not None or (at_band_limit and grid_sensitivity is not None))
+        comparison = grid_diagnostics.grid_sensitivity_sentence(grid_sensitivity, unit) if quoted else None
         refit_resistance = None if grid_sensitivity is None else grid_sensitivity.resistance[1]
         if fast_edge or slow_peaks:
             message = grid_diagnostics.edge_peak_message(
@@ -208,6 +217,7 @@ def execute_simple_run(entry, options, progress_callback=None, *, posterior=Fals
         extension_fraction=extension,
         lambda_sensitivity=sensitivity,
         grid_sensitivity=grid_sensitivity,
+        discarded_inductive_points=measured - entry.freq.size,
         warnings=tuple(run_warnings),
         notes=tuple(notes),
     )

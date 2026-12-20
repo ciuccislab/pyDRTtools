@@ -407,10 +407,21 @@ def test_solve_nnls_reaches_the_minimum_where_scipy_nnls_stops_short_of_it():
     # C'C = H and C'd = -c, columns 1 and 2 are orthogonal to d, so their descent at 0 is rounding, +1.5e-17 and
     # +5.2e-17 with SciPy 1.18.1 and MKL. Its nnls admits one and returns [0, 0, 0.861] in unit columns, whose
     # residual, 1.149, is above the 0.761 at 0. Where the rounding has the other sign, nnls returns 0 itself.
+    # The zero is analytic, but the fit on the passive set can leave about 1e-17 in it on some BLAS builds, so
+    # the coefficients are held to the roundoff budget of the solve and the residual to that budget times ||C||_2.
     H = np.array([[2.25, -0.75, -1.0], [-0.75, 2.5, 0.75], [-1.0, 0.75, 2.25]])
     C = np.linalg.cholesky(H).T
     d = -np.linalg.solve(C.T, np.array([1.0, 0.0, 0.0]))
-    np.testing.assert_array_equal(ridge_nnls.solve_nnls(C, d), np.zeros(3))
+    actual = ridge_nnls.solve_nnls(C, d)
+    assert np.all(actual >= 0.0)
+    # 10 * 3 * eps * cond(C) * ||d|| / ||C||_2 = 10 * 3 * 2.2e-16 * 1.79 * 0.761 / 2 = 4.5e-15.
+    kappa, norm_d = np.linalg.cond(C), np.linalg.norm(d)
+    scale = norm_d / np.linalg.norm(C, 2)
+    assert_roundoff_equal(actual, np.zeros(3), dimension=3, condition_number=kappa, reference_scale=scale)
+    # A coefficient error inside that budget moves the residual by at most ||C||_2 times it, 9.1e-15; the iterate
+    # that stops short is 0.39 above the minimum.
+    residual_budget = roundoff_budget(np.zeros(3), dimension=3, condition_number=kappa, reference_scale=norm_d)
+    assert np.linalg.norm(C @ actual - d) <= norm_d + residual_budget
 
 
 def test_solve_nnls_recomputes_the_coefficients_on_the_passive_set_of_the_iteration(monkeypatch):

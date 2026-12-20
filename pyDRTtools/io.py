@@ -288,6 +288,12 @@ def impedance_unit_scale(unit: str) -> tuple[float, str, str]:
     return _UNIT_PREFIX_FACTORS[match["prefix"]], f"Ω{area}", f"{symbol}Ω{area}"
 
 
+def _is_recorded_unit(unit) -> bool:
+    """Whether ``unit`` is one an :class:`~pyDRTtools.spectrum.EIS_object` records: "Ω" or "Ω" with an area."""
+    spelled = _impedance_unit(unit.replace("Ω", "Ohm")) if isinstance(unit, str) else None
+    return spelled is not None and impedance_unit_scale(spelled)[::2] == (1.0, unit)
+
+
 def _is_comment_line(line: str) -> bool:
     return line.lstrip().startswith(_COMMENT_MARKS)
 
@@ -503,6 +509,33 @@ def _decimal_commas(raw: pd.DataFrame) -> pd.DataFrame:
     return raw.map(convert)
 
 
+def _with_first_row_delimiter(kept: list[tuple[int, str]]) -> str:
+    """The text of the ``kept`` lines; when every row after the first ends in one delimiter and the first does not,
+    with that delimiter added to the first row too.
+
+    pandas takes the width of a table from its first row, so it refuses rows that are one cell wider, as a
+    spreadsheet writes them when it ends every data row in a delimiter but not the header.
+    """
+    rows = [index for index, (_, line) in enumerate(kept) if line.strip()]
+    if len(rows) > 1:
+        first, *others = (kept[index][1].rstrip("\r\n") for index in rows)
+        ends = {line[-1:] for line in others}
+        if len(ends) == 1 and (end := ends.pop()) in (",", ";", "\t") and not first.endswith(end):
+            kept = list(kept)
+            kept[rows[0]] = (kept[rows[0]][0], first + end + "\n")
+    return "".join(line for _, line in kept)
+
+
+def _read_sniffed(text: str) -> pd.DataFrame | None:
+    """Read ``text`` at the delimiter that pandas sniffs from its first line; ``None`` when that delimiter is a
+    character of a number or a word (a digit, a letter, a sign or a decimal point), which no table is split at."""
+    with suppress(csv.Error):  # then pandas raises it too
+        delimiter = csv.Sniffer().sniff(io.StringIO(text).readline()).delimiter
+        if delimiter.isalnum() or delimiter in "+-.":
+            return None
+    return pd.read_csv(io.StringIO(text), header=None, sep=None, engine="python")
+
+
 def _read_csv_eis_columns(filename):
     """Read a CSV file at commas, else with a sniffed delimiter, else at semicolons with decimal commas.
 
@@ -518,7 +551,7 @@ def _read_csv_eis_columns(filename):
     encoding = text_encoding(path)
     with path.open(encoding=encoding) as stream:
         kept = [(number, line) for number, line in enumerate(stream, start=1) if not _is_comment_line(line)]
-    text = "".join(line for _, line in kept)
+    text = _with_first_row_delimiter(kept)
     # pandas skips blank lines, so row k of a reading is the k-th line that is neither blank nor a comment.
     lines = [(number, line) for number, line in kept if line.strip()]
     error = rank = None
@@ -535,7 +568,7 @@ def _read_csv_eis_columns(filename):
         error.__cause__ = exc
     readings = (
         lambda: raw,
-        lambda: pd.read_csv(io.StringIO(text), header=None, sep=None, engine="python"),
+        lambda: _read_sniffed(text),
         # A semicolon file with decimal commas, as Excel writes CSV in many European locales.
         lambda: _decimal_commas(pd.read_csv(io.StringIO(text), header=None, sep=";", dtype=str)),
     )
@@ -545,7 +578,7 @@ def _read_csv_eis_columns(filename):
         except (pd.errors.EmptyDataError, pd.errors.ParserError, csv.Error):
             # csv.Error: the sniffer finds no delimiter, as in a file that starts with a blank line.
             continue
-        if table is None:  # the comma reading failed to tokenize
+        if table is None:  # the comma reading failed to tokenize, or the sniffed delimiter is part of a number
             continue
         try:
             return _read_csv_table(table, display_name, lines)
@@ -604,10 +637,11 @@ def _txt_header_columns(fields: list[str], text: str, line_number: int, data: np
     return _named_eis_columns(fields, location)
 
 
-def _read_txt_eis_columns(path: Path):
+def _read_txt_eis_columns(path: Path, *, unnamed_columns: int | None = None):
     """Read TXT data by position, or in the order of an optional, fully textual first line naming the columns.
 
     Lines that start with % or // (after blanks) are comment lines, and so is the text after a #.
+    ``unnamed_columns`` set, a file without a header must have exactly that many columns (a plain .z file).
 
     Returns freq, Z', Z'', the header name that marks the imaginary column as -Z'' (``None`` without one), the
     unit of impedance of the header ("" without one) and the warning about a unit on one column only ("" without
@@ -655,9 +689,133 @@ def _read_txt_eis_columns(path: Path):
         _validate_positional_data(data, filename)
     except ValueError as exc:
         raise ValueError(f"{exc} First data is at line {records[0][0]}.") from None
+    if header is None and unnamed_columns is not None and data.shape[1] != unnamed_columns:
+        raise ValueError(_unnamed_z_columns_message(filename, data.shape[1], records[0][0]))
     columns, negative_cell, unit, unit_warning = (
         ((0, 1, 2), None, "", "") if header is None else _txt_header_columns(*header, data, filename)
     )
+    return *(data[:, column] for column in columns), negative_cell, unit, unit_warning
+
+
+# Scribner's ZPlot writes a .z file either as a block of settings that ends at the line "End Comments", the column
+# header its last line ("ZPLOT2 ASCII", tab-separated), or, in ZPlotW, as quoted title lines with the quoted column
+# header just above rows separated by ", ". Its columns are _ZPLOT_COLUMNS: Z'(a) and Z''(b), the signed Z'' in Ohm,
+# come fifth and sixth, after the amplitude, the bias and the time, which a reading by position would take instead.
+_ZPLOT_COLUMNS = ("Freq(Hz)", "Ampl", "Bias", "Time(Sec)", "Z'(a)", "Z''(b)", "GD", "Err", "Range")
+_ZPLOT_POSITIONS = (0, 4, 5)
+_ZPLOT_OTHER_NAMES = frozenset(name.lower() for name in _ZPLOT_COLUMNS[1:])
+# The header reader would take "(a)" and "(b)" for units, so the ZPlot names of Z' and Z'' are given in its names.
+_ZPLOT_IMPEDANCE_NAMES = {"z'(a)": "Z'", "z''(b)": "Z''"}
+
+
+def _zplot_text(line: str) -> str:
+    return line.strip().strip('"').strip()
+
+
+def _zplot_fields(line: str) -> list[str]:
+    """Split a line of a ZPlot file at tabs, else at commas, else at blanks, without the quotes around it."""
+    text = _zplot_text(line)
+    return [field.strip() for field in text.split("\t" if "\t" in text else "," if "," in text else None)]
+
+
+def _is_zplot_header(fields: list[str]) -> bool:
+    """Whether a split line is a ZPlot column header: it names Freq(Hz) and another of the ZPlot columns."""
+    names = {field.lower() for field in fields}
+    return "freq(hz)" in names and not names.isdisjoint(_ZPLOT_OTHER_NAMES)
+
+
+def _unnamed_z_columns_message(filename: str, count: int, line_number: int) -> str:
+    return (
+        f"'{filename}' has {count} unlabelled columns (first data at line {line_number}) and no ZPlot comment block "
+        "or column header, so pyDRTtools cannot tell which columns hold the impedance. A .z file without a header is "
+        "read by position only when it has exactly three columns: freq, Z', Z''. A ZPlot file has nine (Freq(Hz), "
+        "Ampl, Bias, Time(Sec), Z'(a), Z''(b), GD, Err, Range), and its first three are the frequency, the amplitude "
+        "and the bias. Keep the comment block that ends at 'End Comments' or the column header line of the file as "
+        "ZPlot wrote it, or name the columns in a header line."
+    )
+
+
+def _zplot_header_columns(fields: list[str], line: str, line_number: int, filename: str):
+    """The columns of freq, Z', Z'' that a ZPlot column header names, as :func:`_named_eis_columns` returns them."""
+    location = f"ZPlot column header {_zplot_text(line)!r} at line {line_number} of '{filename}'"
+    try:
+        return _named_eis_columns([_ZPLOT_IMPEDANCE_NAMES.get(field.lower(), field) for field in fields], location)
+    except (_AmbiguousCSVColumnsError, _ImpedanceUnitError):
+        raise
+    except _HeaderColumnsError:
+        raise _HeaderColumnsError(
+            f"Could not find the impedance columns in the {location}: ZPlot names them Z'(a) and Z''(b), and the "
+            "names of a CSV or TXT header (Z', Zreal, Z'', Zimag, ...) are read too. The columns of a ZPlot file with "
+            "a column header are read by name only, never by position, so that the amplitude or the bias cannot be "
+            "read as the impedance. Name the real part Z'(a) and the imaginary part Z''(b)."
+        ) from None
+
+
+def _read_z_eis_columns(path: Path):
+    """Read a .z file: a ZPlot file by the names of its column header, or without one at the positions of the
+    ZPlot layout; any other .z file as a TXT file whose columns, without a header, are exactly freq, Z', Z''.
+
+    A file is ZPlot output when it has a line "End Comments", a column header that names Freq(Hz) and another
+    ZPlot column, or a first line that starts with "ZPlot". Its rows follow "End Comments", or the column
+    header in a file without that line; they are split at tabs, else at commas, else at blanks, and blank and
+    comment lines among them are skipped. Returns what :func:`_read_txt_eis_columns` returns.
+    """
+    filename = str(path)
+    with path.open(encoding=text_encoding(path)) as stream:
+        lines = stream.read().splitlines()
+    fields = [_zplot_fields(line) if line.strip() else [""] for line in lines]
+    end = next((index for index, line in enumerate(lines) if _zplot_text(line).lower() == "end comments"), None)
+    headers = [index for index in range(len(lines) if end is None else end) if _is_zplot_header(fields[index])]
+    if end is not None:
+        below = next((index for index in range(end + 1, len(lines)) if lines[index].strip()), None)
+        headers += [below] if below is not None and _is_zplot_header(fields[below]) else []
+    header = None if not headers else headers[0] if end is None else headers[-1]
+    if end is None and header is None:
+        first = next((line for line in lines if line.strip()), "")
+        if not _zplot_text(first).lower().startswith("zplot"):
+            return _read_txt_eis_columns(path, unnamed_columns=3)
+        raise ValueError(
+            f"'{filename}' starts as a ZPlot file ({_zplot_text(first)!r}) but has neither the line 'End Comments' "
+            "that ends its comment block nor a column header that names Freq(Hz), so pyDRTtools cannot tell "
+            "where its data start. Keep the file as ZPlot wrote it."
+        )
+    start = end if header is None or (end is not None and header < end) else header
+    names = list(_ZPLOT_COLUMNS) if header is None else fields[header]
+    columns, negative_cell, unit, unit_warning = (
+        (_ZPLOT_POSITIONS, None, "", "")
+        if header is None
+        else _zplot_header_columns(fields[header], lines[header], header + 1, filename)
+    )
+    rows = []
+    for line_number, line in enumerate(lines[start + 1 :], start=start + 2):
+        if not line.strip() or _is_comment_line(line):
+            continue
+        values = _zplot_fields(line)
+        if len(values) != len(names):
+            layout = (
+                f"one for each name of the column header at line {header + 1}"
+                if header is not None
+                else f"one for each column of the ZPlot layout ({' '.join(_ZPLOT_COLUMNS)}), which a file without a "
+                "column header is read with: add its column header above 'End Comments' to read other columns by name"
+            )
+            raise ValueError(
+                f"Could not parse '{filename}' as ZPlot data at line {line_number}: expected {len(names)} values, "
+                f"{layout}; got {len(values)}."
+            )
+        try:
+            rows.append([float(value) for value in values])
+        except ValueError:
+            row = repr(line.strip()).replace("\\\\", "\\")
+            raise ValueError(
+                f"Could not parse '{filename}' as ZPlot data at line {line_number}: invalid numeric row {row}."
+            ) from None
+    if not rows:
+        after = "its column header" if start == header else "its line 'End Comments'"
+        raise ValueError(
+            f"'{filename}' has no data rows after {after} (line {start + 1}): expected one row of {len(names)} "
+            "numbers per frequency."
+        )
+    data = np.array(rows)
     return *(data[:, column] for column in columns), negative_cell, unit, unit_warning
 
 
@@ -766,7 +924,10 @@ def export_refusal(path) -> str | None:
     if tuple(name.strip("\"'").lower() for name in re.split(r"[\s,;]+", lines[0].strip())[:3]) == _MATLAB_FIT_COLUMNS:
         return _matlab_fit_refusal(path, [line for line in text if _is_comment_line(line)])
     delimiter = "\t" if "\t" in lines[0] else ","  # those of the TXT and the CSV exports
-    rows = [[cell.strip() for cell in row] for row in csv.reader(lines, delimiter=delimiter)]
+    try:
+        rows = [[cell.strip() for cell in row] for row in csv.reader(lines, delimiter=delimiter)]
+    except csv.Error:  # such as an unclosed quote whose field exceeds the limit of the csv module: not an export
+        return None
     if len(rows) < 2 or not all(rows[:2]):
         return None
     if tuple(rows[0][:2]) == _PEAK_COMPANION_START:
@@ -1030,6 +1191,37 @@ def bayesian_summary(diagnostics, warning_texts):
 
 # The fitted series terms of a BHT run, exported in its diagnostics: its R_inf and L_0 are not those of a ridge fit.
 BHT_SERIES_KEYS = ("resistance", "resistance_var", "inductance", "inductance_var")
+# How a fit treats the series inductance, by induct_used: 2 fits without L and without the inductive points.
+INDUCTANCE_MODES = {0: "excluded", 1: "fitted", 2: "discarded"}
+# The series_terms that export_metadata adds to the diagnostics of every result.
+SERIES_DIAGNOSTIC_KEYS = ("inductance_mode", "discarded_inductive_points", "relative_residual")
+
+
+def series_terms(result) -> dict:
+    """Return the series terms of the fit of ``result``, as the summaries and the sidecar give them.
+
+    ``inductance_mode`` (:data:`INDUCTANCE_MODES` of ``induct_used``: ``"fitted"``, ``"excluded"`` or
+    ``"discarded"``; ``"fitted"`` for every BHT run, which fits L_0 whatever ``induct_used`` is), the
+    ``discarded_inductive_points`` of ``induct_used=2``, the fitted ``inductance`` and ``resistance`` (those of the
+    BHT fit for a BHT result; NaN where the fitted part does not determine them), the ``lambda`` used and the
+    ``relative_residual`` (:attr:`~pyDRTtools.results.SimpleResult.relative_residual`) of a ridge fit, ``None``
+    for BHT.
+    """
+    if result.method == METHOD_BHT_CONSISTENCY:
+        mode, discarded = "fitted", result.optimizer_diagnostics["discarded_inductive_points"]
+        fit, lambda_value, residual = result, None, None
+    else:
+        fit = result.ridge
+        mode, discarded = INDUCTANCE_MODES[fit.options.induct_used], fit.discarded_inductive_points
+        lambda_value, residual = fit.lambda_value, fit.relative_residual
+    return {
+        "inductance_mode": mode,
+        "discarded_inductive_points": int(discarded),
+        "inductance": float(fit.inductance),
+        "resistance": float(fit.resistance),
+        "lambda": lambda_value,
+        "relative_residual": residual,
+    }
 
 
 def ridge_diagnostics(simple, warning_texts):
@@ -1056,15 +1248,20 @@ def ridge_diagnostics(simple, warning_texts):
     }
 
 
-def export_metadata(result, extra_options=None):
+def export_metadata(result, extra_options=None, *, impedance_unit=None):
     """Return the flat metadata written beside exported results.
 
     Parameters
     ----------
     result : run result or None
-        A result of :mod:`pyDRTtools.results`, or ``None`` for a failed run.
+        A result of :mod:`pyDRTtools.results`, or ``None`` for a failed run
+        or a figure of data only (``method`` is then ``"none"``).
     extra_options : mapping, optional
         Options outside the result, such as the input ``imaginary`` convention.
+    impedance_unit : str, optional
+        The :attr:`~pyDRTtools.spectrum.EIS_object.impedance_unit` of the
+        spectrum, such as ``"Ω cm²"``, recorded when ``result`` is ``None``.
+        A result records the unit it was fitted in, which takes precedence.
 
     Returns
     -------
@@ -1073,8 +1270,13 @@ def export_metadata(result, extra_options=None):
         ``lambda``, the fitted series ``resistance`` and ``inductance``
         (``None`` for BHT and for a value the fitted part does not
         determine), the ``impedance_unit`` of every impedance value ("Ω"
-        unless the file gave an area-specific unit such as "Ω cm²"),
-        ``timestamp`` and the method's ``diagnostics``. Those of a
+        unless the file gave an area-specific unit such as "Ω cm²"; that of
+        the result, else ``impedance_unit``, else "Ω"),
+        ``timestamp`` and the method's ``diagnostics``. Every result's
+        diagnostics hold :data:`SERIES_DIAGNOSTIC_KEYS` of
+        :func:`series_terms`: the ``inductance_mode``, the
+        ``discarded_inductive_points`` and the ``relative_residual`` of a
+        ridge fit (``None`` for BHT). Those of a
         ridge-based run (Simple, and the ridge run under a Bayesian or a peak
         run) are :func:`ridge_diagnostics`: the lambda selection, with the
         ``requested_lambda``, the ``window_fractions``
@@ -1083,22 +1285,40 @@ def export_metadata(result, extra_options=None):
         ``edge_level``, ``suggested_tau_extension``, ``lambda_sensitivity``
         and ``grid_sensitivity``, tuples as lists and NaN as ``None``; a peak
         analysis adds ``peaks``, one mapping per row of
-        :meth:`~pyDRTtools.results.PeakAnalysisResult.peak_table`, and the
-        ``relative_l2_error`` of the fit. Those of a BHT run hold its status
-        and, when it succeeded, its scores and its own fitted series terms
-        :data:`BHT_SERIES_KEYS`.
+        :meth:`~pyDRTtools.results.PeakAnalysisResult.peak_table`, each with
+        the ``seed_origin`` of its peak, and the ``relative_l2_error`` of the
+        fit against the ridge DRT. Those of a BHT run hold its status
+        and, when it succeeded, its scores, its own fitted series terms
+        :data:`BHT_SERIES_KEYS` and ``sigma_lambda_limit_status``, the
+        ``"real"`` and ``"imag"`` outcome of the check of ``sigma_lambda`` at
+        the upper end of its search: ``"at_limit"``, ``"interior"`` or
+        ``"undetermined"`` (see :func:`~pyDRTtools.BHT.HT_single_est`).
+
+    Raises
+    ------
+    ValueError
+        If ``impedance_unit`` is not a unit that a spectrum records: "Ω", or
+        "Ω" with an area such as "Ω cm²".
     """
+    if impedance_unit is not None and not _is_recorded_unit(impedance_unit):
+        raise ValueError(
+            f"impedance_unit must be the impedance_unit of a spectrum, 'Ω' or an area-specific unit such as "
+            f"'Ω cm²'; got {impedance_unit!r}."
+        )
     method = getattr(result, "method", "none")
     options = result.options.as_kwargs() if result is not None else {}
     options.update(extra_options or {})
     # Impedance-valued columns ("_ohm") and fields are in this unit, "Ω" unless the file gave an area-specific one.
-    impedance_unit = getattr(result, "impedance_unit", "Ω")
+    impedance_unit = getattr(result, "impedance_unit", "Ω") if result is not None else impedance_unit or "Ω"
     simple = getattr(result, "ridge", None)
     if method == METHOD_BHT_CONSISTENCY:
         diagnostics = {"status": result.status, "message": result.message}
         if result.status == "ok":
             diagnostics["scores"] = result.scores
             diagnostics.update({key: getattr(result, key) for key in BHT_SERIES_KEYS})
+            diagnostics["sigma_lambda_limit_status"] = {
+                part: result.optimizer_diagnostics[part]["sigma_lambda_limit_status"] for part in ("real", "imag")
+            }
     else:
         diagnostics = {}
         if simple is not None:
@@ -1109,6 +1329,9 @@ def export_metadata(result, extra_options=None):
             table = result.peak_table()
             diagnostics["peaks"] = [dict(zip(table, row, strict=True)) for row in zip(*table.values())]
             diagnostics["relative_l2_error"] = result.relative_l2_error
+    if result is not None:
+        terms = series_terms(result)
+        diagnostics.update({key: terms[key] for key in SERIES_DIAGNOSTIC_KEYS})
     return json_safe(
         {
             "package_version": __version__,
@@ -1215,6 +1438,10 @@ def peak_companion_writer(path, result, *, encoding, **csv_format):
 def drt_table(result):
     """Return the ``(metadata_rows, header, columns)`` of the DRT export of a run result.
 
+    A Simple, Bayesian or peak table starts with the rows ``L`` and ``R``: the fitted series inductance and R_inf,
+    each followed by a third cell, the ``inductance_mode`` of :func:`series_terms` (``"fitted"``, ``"excluded"``
+    or ``"discarded"``) for ``L`` and the ``impedance_unit`` of the result (``"Ω"``, ``"Ω cm²"``, ...) for
+    ``R``, as the sidecar records them. Then come the shape rows and :func:`lambda_rows`.
     BHT estimates no DRT: its table holds the status, the scores and the
     branch coefficient curves; a failed BHT run has no table.
     """
@@ -1226,7 +1453,13 @@ def drt_table(result):
         header = ["tau_s", "bht_real_branch_coeff_diagnostic", "bht_imag_branch_coeff_diagnostic"]
         return rows, header, [result.out_tau, result.mu_gamma_fine_re, result.mu_gamma_fine_im]
     simple = result.ridge
-    rows = [("L", simple.inductance), ("R", simple.resistance), *_shape_rows(result), *lambda_rows(simple)]
+    # The third cell of the L and R rows, empty padding before 2.5.3, holds how L was treated and the unit of the
+    # table, so that the table states them without its sidecar; the rows and their order are unchanged.
+    series = (
+        ("L", simple.inductance, series_terms(result)["inductance_mode"]),
+        ("R", simple.resistance, result.impedance_unit),
+    )
+    rows = [*series, *_shape_rows(result), *lambda_rows(simple)]
     if result.method == METHOD_BAYESIAN:
         rows.append(("credible_level", result.options.credible_level))
         rows += [
@@ -1333,7 +1566,7 @@ def export_eis(result, path, extra_options=None):
     return _write_export(path, eis_table(result), result, extra_options)
 
 
-def export_figure(figure, path, result=None, extra_options=None):
+def export_figure(figure, path, result=None, extra_options=None, *, impedance_unit=None):
     """Save a Matplotlib figure as PNG with :func:`export_metadata` embedded and in ``<path>.metadata.json``.
 
     Parameters
@@ -1346,6 +1579,9 @@ def export_figure(figure, path, result=None, extra_options=None):
         Result shown in the figure, or ``None`` for data only.
     extra_options : mapping, optional
         As in :func:`export_drt`.
+    impedance_unit : str, optional
+        The ``impedance_unit`` of the spectrum shown, as in :func:`export_metadata`: pass it for a figure of data
+        only, whose metadata would otherwise record "Ω". The unit of ``result`` takes precedence.
 
     Returns
     -------
@@ -1357,11 +1593,20 @@ def export_figure(figure, path, result=None, extra_options=None):
     ExportError
         As :func:`export_drt`, which writes its files as one unit in the same way: the PNG and its sidecar
         both replace those of an earlier export, or neither does.
+    ValueError
+        As :func:`export_metadata`, for an ``impedance_unit`` that no spectrum records; nothing is written.
+
+    Examples
+    --------
+    A figure of data only records the unit of its spectrum when you pass it (``"Ω cm²"`` for a header in Ohm cm2):
+
+    >>> spectrum = api.load_eis_file("cell.csv")
+    >>> io.export_figure(figure, "raw.png", impedance_unit=spectrum.impedance_unit)
     """
     path = os.path.expanduser(os.fspath(path))
     if not path.lower().endswith(".png"):
         raise ExportError(f"Figure export path must end in .png; got '{path}'.")
-    metadata = export_metadata(result, extra_options)
+    metadata = export_metadata(result, extra_options, impedance_unit=impedance_unit)
     text = json.dumps(metadata, sort_keys=True, allow_nan=False)
 
     def save(temporary):

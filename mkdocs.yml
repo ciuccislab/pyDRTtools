@@ -8,6 +8,10 @@ site_dir: site
 theme:
   name: mkdocs
 
+# Runs the build in Python's UTF-8 mode where the console encoding is another one (Windows).
+hooks:
+  - scripts/mkdocs_hooks.py
+
 plugins:
   - search
   - mkdocstrings:

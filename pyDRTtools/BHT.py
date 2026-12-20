@@ -16,6 +16,7 @@ from scipy.special import expit, ndtri
 from .exceptions import SolverError
 from .linalg_utils import cholesky, symmetrize
 from .progress import report_progress
+from .run_warnings import warn_in_run
 
 logger = logging.getLogger(__name__)
 
@@ -187,8 +188,41 @@ def _half_log_det(factorization):
     return np.sum(np.log(np.diag(factorization.factor))) - np.sum(np.log(factorization.scale))
 
 
+def _penalty_eigenbasis(Z, A, M):
+    """The terms of the evidence that do not depend on theta, in the eigenvectors ``V`` of the penalty ``M``.
+
+    Returns the eigenvalues of ``M``, those at most ``n * eps`` times the largest set to 0 (``n`` the order of ``M``),
+    ``A V``, its Gram matrix ``(A V)^T A V``, ``(A V)^T Z`` and ``Z``.
+    """
+    m, V = np.linalg.eigh(symmetrize(M))
+    m[m <= m.size * np.finfo(float).eps * m[-1]] = 0.0
+    AV = A @ V
+    return m, AV, AV.T @ AV, AV.T @ Z, Z
+
+
+def _nmll(theta, terms):
+    """:func:`NMLL_fct` from the terms of :func:`_penalty_eigenbasis`."""
+    sigma_n, sigma_beta, sigma_lambda = theta
+    m, AV, G, AV_Z, Z = terms
+    N_freqs = AV.shape[0]
+    # The prior precision (18) is diagonal here, so no sum of terms many decades apart is formed: on the null space of
+    # the penalty it stays exactly 1 / sigma_beta^2, however large M / sigma_lambda^2 is.
+    w = 1 / sigma_beta**2 + m / sigma_lambda**2
+    s = 1 / np.sqrt(w)
+    # C = S K_agm S with S = diag(s) has no eigenvalue below 1, and 1/2 log|W| - 1/2 log|K_agm| = -1/2 log|C|.
+    C = np.eye(m.size) + s[:, None] * G * s / sigma_n**2
+    fac_C = cholesky(C, name="BHT scaled posterior precision", nearest_pd=True, equilibrate=True)
+    mu_x = s * fac_C.solve(s * AV_Z) / sigma_n**2  # (21a) in the eigenbasis
+    E_mu_x = 0.5 / sigma_n**2 * np.linalg.norm(AV @ mu_x - Z) ** 2 + 0.5 * np.sum(w * mu_x**2)  # SI (6)
+    return _half_log_det(fac_C) + N_freqs / 2 * log(2 * pi * sigma_n**2) + E_mu_x
+
+
 def NMLL_fct(theta, Z, A, M):
     """Negative marginal log-likelihood of one BHT branch, equation (32).
+
+    It is evaluated in the eigenvectors of ``M``, where the prior precision is diagonal, and is the evidence of the
+    penalty with its numerical null space made exact: an eigenvalue of ``M`` at most ``n * eps`` times the largest
+    (``n`` the order of ``M``) counts as zero.
 
     Parameters
     ----------
@@ -205,21 +239,17 @@ def NMLL_fct(theta, Z, A, M):
     -------
     float
     """
-    sigma_n, _, _ = theta
-    N_freqs = A.shape[0]
-    W, K_agm = _precisions(theta, A, M)
-    # Equilibrated factors: the prior and data terms of K_agm can differ by many decades.
-    fac_W = cholesky(W, name="BHT prior precision", nearest_pd=True, equilibrate=True)
-    fac_agm = cholesky(K_agm, name="BHT posterior precision", nearest_pd=True, equilibrate=True)
-    mu_x = 1 / (sigma_n**2) * fac_agm.solve(A.T @ Z)  # (21a)
-    E_mu_x = 0.5 / (sigma_n**2) * np.linalg.norm(A @ mu_x - Z) ** 2 + 0.5 * (mu_x.T @ (W @ mu_x))  # SI (6)
-    return -(
-        _half_log_det(fac_W)
-        - _half_log_det(fac_agm)
-        - N_freqs / 2.0 * log(sigma_n**2)
-        - E_mu_x
-        - N_freqs / 2 * log(2 * pi)
-    )
+    return _nmll(theta, _penalty_eigenbasis(Z, A, M))
+
+
+def _nmll_or_penalty(nmll, log_theta):
+    """``nmll(exp(log_theta))``, or a large finite penalty where it cannot be evaluated."""
+    with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
+        try:
+            out_NMLL = nmll(np.exp(log_theta))
+        except (np.linalg.LinAlgError, ValueError):
+            return _NMLL_PENALTY
+    return float(out_NMLL) if np.isfinite(out_NMLL) else _NMLL_PENALTY
 
 
 def NMLL_log_fct(log_theta, Z, A, M):
@@ -236,12 +266,7 @@ def NMLL_log_fct(log_theta, Z, A, M):
     -------
     float
     """
-    with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
-        try:
-            out_NMLL = NMLL_fct(np.exp(log_theta), Z, A, M)
-        except (np.linalg.LinAlgError, ValueError):
-            return _NMLL_PENALTY
-    return float(out_NMLL) if np.isfinite(out_NMLL) else _NMLL_PENALTY
+    return _nmll_or_penalty(lambda theta: NMLL_fct(theta, Z, A, M), log_theta)
 
 
 def _evidence_problem(Z_exp, A_nuis, A_DRT, M_DRT, legacy_prior):
@@ -284,6 +309,17 @@ def _nuisance_posterior(Z_exp, A_DRT, nuisance, sigma_n, mu_DRT, Sigma_DRT):
     return mu, variance, -B @ Sigma_DRT
 
 
+def _fit_failure(fit, theta):
+    """Why the optimizer result ``fit``, at the hyperparameters ``theta``, is not a valid fit; None when it is."""
+    if not fit.success:
+        return f"optimizer failed: {fit.message}"
+    if not np.isfinite(fit.fun) or fit.fun >= _NMLL_PENALTY * (1.0 - 1e-12):
+        return f"optimizer returned the penalty objective: {fit.message}"
+    if not np.all(np.isfinite(theta)) or np.any(theta <= 0.0):
+        return "optimizer returned non-finite or zero hyperparameters"
+    return None
+
+
 def HT_single_est(
     Z_exp,
     A_nuis,
@@ -302,11 +338,17 @@ def HT_single_est(
     ``log(theta / scale) = center + 6 ln(10) tanh(u)`` from ``u = 0`` and four
     Halton starts in ``[-0.8, 0.8]^3``; the lowest NMLL wins, the earliest start
     on a tie. ``sigma_n`` and ``sigma_beta`` are then fitted again from the
-    winner with ``sigma_lambda`` at the upper end of the search; if that NMLL is
-    not higher (to a relative tie tolerance of 1e-9), the data do not bound
-    ``sigma_lambda`` and the limit fit is returned. ``scale`` is the RMS of the data the evidence sees and ``center``
-    depends only on the DRT design and penalty (without the nuisance column,
-    also under the legacy prior), so the start is unit-free.
+    winner with ``sigma_lambda`` at the upper end of the search. If that fit
+    fails (no convergence, the NMLL penalty, or non-finite or zero
+    hyperparameters), it is repeated from the first two coordinates of the five
+    starts and the lowest valid NMLL is kept, the earliest on a tie. If that
+    NMLL is not higher than the winner's (to a relative tie tolerance of 1e-9),
+    the data do not bound ``sigma_lambda`` and the limit fit is returned
+    (``"at_limit"``). Otherwise the winner is returned: ``"interior"``, or
+    ``"undetermined"`` when no fit at the limit is valid. ``scale`` is the RMS
+    of the data the evidence sees and ``center`` depends only on the DRT design
+    and penalty (without the nuisance column, also under the legacy prior), so
+    the start is unit-free.
 
     Parameters
     ----------
@@ -340,14 +382,23 @@ def HT_single_est(
         ``mu_gamma``, ``Sigma_gamma`` (nuisance first, 0 when there is none),
         ``mu_Z``, ``Sigma_Z``, ``mu_Z_DRT``, ``Sigma_Z_DRT``, ``mu_Z_H``,
         ``Sigma_Z_H``, ``theta`` and ``optimizer_diagnostics`` (with the
-        chosen ``start``, the start ``theta_0``, the ``noise_floor``, and
-        ``sigma_lambda_at_limit``, True when ``sigma_lambda`` is at the upper end
-        of the search because the data do not bound it).
+        chosen ``start``, the start ``theta_0``, the ``noise_floor``,
+        ``sigma_lambda_limit_status``, ``"at_limit"``, ``"interior"`` or
+        ``"undetermined"`` as above, ``sigma_lambda_at_limit``, True when that
+        status is ``"at_limit"``, and the ``message``, ``objective``,
+        ``iterations`` and ``function_evaluations`` of the fit returned).
 
     Raises
     ------
     SolverError
         If the optimizer fails from every start.
+
+    Warns
+    -----
+    RuntimeWarning
+        When no fit with ``sigma_lambda`` at the upper end of the search is
+        valid, so that whether the data bound ``sigma_lambda`` is undetermined;
+        it names the branch that ``progress_metadata`` gives.
     """
     Z_exp = np.ascontiguousarray(Z_exp, dtype=float)
     A_nuis, A_DRT, A_H, M_DRT = (np.ascontiguousarray(m, dtype=float) for m in (A_nuis, A_DRT, A_H, M_DRT))
@@ -359,6 +410,8 @@ def HT_single_est(
     rms_y = float(np.linalg.norm(y) / np.sqrt(max(y.size, 1)))
     scale = rms_y if np.isfinite(rms_y) and rms_y > 0.0 else 1.0
     y_scaled = y / scale
+    # Every evaluation of the evidence in this fit shares the eigenbasis of the penalty and the products formed in it.
+    terms = _penalty_eigenbasis(y_scaled, A, M)
     # The centre comes from the DRT block only: the legacy nuisance column of the imaginary part is 2 pi f in Hz,
     # whose trace would move the search by the decades of f_max.
     center = _log_center(A[:, k:], M[k:, k:]) if legacy_prior else _log_center(A, M)
@@ -371,7 +424,7 @@ def HT_single_est(
             return scale * np.exp(center + _LOG_HALF_RANGE * np.tanh(u))
 
     def objective(u):
-        return NMLL_log_fct(center + _LOG_HALF_RANGE * np.tanh(u), y_scaled, A, M)
+        return _nmll_or_penalty(lambda theta: _nmll(theta, terms), center + _LOG_HALF_RANGE * np.tanh(u))
 
     def objective_at_limit(v):
         return objective(np.append(v, np.inf))
@@ -388,16 +441,29 @@ def HT_single_est(
     # The floor only enters when the free fit falls below it, so it never moves a fit that respects it.
     floor_position = (np.log(floor / scale) - center[0]) / _LOG_HALF_RANGE if floor > 0.0 else -1.0
     floor_u = np.arctanh(min(floor_position, 1.0 - 1e-12)) if floor_position > -1.0 else None
-    starts = (np.zeros(3), *_EXTRA_STARTS)
+    starts = np.vstack((np.zeros(3), _EXTRA_STARTS))
     options = {"gtol": 1e-7, "ftol": 1e-12, "maxiter": 2000, "maxls": 50}
+
+    def fit_at_limit(v_0, bounds):
+        """Fit sigma_n and sigma_beta from ``v_0`` with sigma_lambda at the upper end of the search."""
+        fit = minimize(
+            objective_at_limit,
+            v_0,
+            method="L-BFGS-B",
+            bounds=bounds,
+            callback=lambda v: log_progress(np.append(v, np.inf)),
+            options=options,
+        )
+        return fit, to_theta(np.append(fit.x, np.inf))
+
     for lower in (None, floor_u):
         bounds = ((lower, None), (None, None), (None, None))
+        raised = starts.copy()
+        if lower is not None:
+            raised[:, 0] = np.maximum(raised[:, 0], lower)
         res = theta = None
         failures = []
-        for start, u_0 in enumerate(starts):
-            u_0 = u_0.copy()
-            if lower is not None:
-                u_0[0] = max(u_0[0], lower)
+        for start, u_0 in enumerate(raised):
             fit = minimize(
                 objective,
                 u_0,
@@ -407,12 +473,8 @@ def HT_single_est(
                 options=options,
             )
             fitted = to_theta(fit.x)
-            if not fit.success:
-                failures.append(f"start {start}: optimizer failed: {fit.message}")
-            elif not np.isfinite(fit.fun) or fit.fun >= _NMLL_PENALTY * (1.0 - 1e-12):
-                failures.append(f"start {start}: optimizer returned the penalty objective: {fit.message}")
-            elif not np.all(np.isfinite(fitted)) or np.any(fitted <= 0.0):
-                failures.append(f"start {start}: optimizer returned non-finite or zero hyperparameters")
+            if failure := _fit_failure(fit, fitted):
+                failures.append(f"start {start}: {failure}")
             elif res is None or fit.fun < res.fun:
                 res, theta, best_start = fit, fitted, start
         if res is None:
@@ -420,27 +482,30 @@ def HT_single_est(
         # Where the data bound sigma_lambda from below only, the NMLL keeps falling, flat to round-off, as it grows
         # and every start stalls somewhere on that plateau. Fit sigma_n and sigma_beta again with sigma_lambda at the
         # upper end of the search; if that is not worse, the data do not bound sigma_lambda and the limit is the fit.
-        limit = minimize(
-            objective_at_limit,
-            res.x[:2],
-            method="L-BFGS-B",
-            bounds=bounds[:2],
-            callback=lambda v: log_progress(np.append(v, np.inf)),
-            options=options,
-        )
-        limit_theta = to_theta(np.append(limit.x, np.inf))
-        at_limit = bool(
-            limit.success
-            and np.isfinite(limit.fun)
-            and limit.fun < _NMLL_PENALTY * (1.0 - 1e-12)
-            and np.all(np.isfinite(limit_theta))
-            and np.all(limit_theta > 0.0)
-            and limit.fun <= res.fun + _NMLL_TIE_RTOL * max(1.0, abs(res.fun))
-        )
-        if at_limit:
+        limit, limit_theta = fit_at_limit(res.x[:2], bounds[:2])
+        if _fit_failure(limit, limit_theta):
+            # A failed fit says nothing about the data. Fit the limit again from every start and keep the lowest valid
+            # NMLL, not the first fit that converges: from one start the fit can stop in a minimum far above the others.
+            limit = None
+            for v_0 in raised[:, :2]:
+                fit, fitted = fit_at_limit(v_0, bounds[:2])
+                if not _fit_failure(fit, fitted) and (limit is None or fit.fun < limit.fun):
+                    limit, limit_theta = fit, fitted
+        if limit is None:
+            limit_status = "undetermined"
+        elif limit.fun <= res.fun + _NMLL_TIE_RTOL * max(1.0, abs(res.fun)):
+            limit_status = "at_limit"
             res, theta = limit, limit_theta
+        else:
+            limit_status = "interior"
         if floor_u is None or theta[0] >= floor:
             break
+    if limit_status == "undetermined":
+        part = f" of the {metadata['branch']} part" if "branch" in metadata else ""
+        warn_in_run(
+            f"The BHT fit{part} with sigma_lambda at the upper end of its search did not converge, so whether the data "
+            "bound sigma_lambda is undetermined; the fit with sigma_lambda inside the search is kept."
+        )
     sigma_n = theta[0]
 
     # Posterior of gamma, equations (21a-b), then the fitted impedance,
@@ -474,7 +539,8 @@ def HT_single_est(
             "failed_starts": len(failures),
             "theta_0": [float(value) for value in to_theta(np.zeros(3))],
             "noise_floor": floor,
-            "sigma_lambda_at_limit": at_limit,
+            "sigma_lambda_at_limit": limit_status == "at_limit",
+            "sigma_lambda_limit_status": limit_status,
             "nuisance_prior": "legacy Gaussian" if legacy_prior else "flat",
             "message": str(res.message),
             "objective": float(res.fun),

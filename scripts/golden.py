@@ -75,7 +75,8 @@ platform with its version, the CPU, Python, NumPy with its BLAS, and SciPy
 the goldens far beyond those classes wherever a search or a sampler
 amplifies roundoff: two Apple Silicon Macs with different NumPy and macOS
 versions differ by 3e-6 in a searched lambda. ``--check`` therefore has two
-modes and prints which one it uses:
+modes and prints which one it uses and, in another environment, which parts
+of ``recorded_on`` differ (an upgrade of NumPy alone is another environment):
 
 recording-machine mode (``recorded_on`` equals this environment, or ``--strict``)
     The recorded classes, as above.
@@ -102,7 +103,10 @@ cross-machine mode (any other environment, or ``--cross-machine``)
        solves), and near a minimum the score does not see the last digits
        of lambda, so the lambdas may differ while the scores may not. A
        scorer that changed, or a search that missed its minimum, fails.
-    4. All other floats (the value of a searched lambda and what follows
+    4. Regardless of platform, time grids are positive and strictly increasing,
+       BHT scales are positive, BHT scores are in [0, 1] and the lower credible
+       limit never exceeds the upper one. These checks do not compare magnitudes.
+    5. All other floats (the value of a searched lambda and what follows
        from it, lambdas of the lower-end fallback and of blocked-kf-1se, BHT
        fits, peak fits, sampled bands) are not gated. The check prints their
        largest absolute and relative difference per group and quantity.
@@ -159,6 +163,7 @@ import argparse  # noqa: E402
 import hashlib  # noqa: E402
 import json  # noqa: E402
 import platform  # noqa: E402
+import re  # noqa: E402
 import subprocess  # noqa: E402
 import sys  # noqa: E402
 import time  # noqa: E402
@@ -265,6 +270,19 @@ def machine():
         f"{platform.platform()}, {cpu.strip() or platform.machine()}, Python {platform.python_version()}, "
         f"NumPy {np.__version__} ({blas['name']} {blas['version']}), SciPy {scipy.__version__}"
     ).replace(" unknown)", ")")
+
+
+FINGERPRINT = re.compile(
+    r"(?P<platform>.*?), (?P<CPU>.*), Python (?P<Python>\S+), NumPy (?P<NumPy>.*), SciPy (?P<SciPy>\S+)"
+)
+
+
+def fingerprint_differences(recorded, here):
+    """Return ``(part, recorded, here)`` for every part of two :func:`machine` strings that differs."""
+    a, b = FINGERPRINT.fullmatch(recorded or ""), FINGERPRINT.fullmatch(here)
+    if a is None or b is None:
+        return [] if recorded == here else [("environment", recorded, here)]
+    return [(part, a[part], b[part]) for part in FINGERPRINT.groupindex if a[part] != b[part]]
 
 
 def n_peaks_for(name):
@@ -517,15 +535,26 @@ def run_tasks(tasks, jobs):
 # --------------------------------------------------------------------------- comparison
 
 
+def _nonfinite_differs(actual, ref):
+    """Why the NaN or infinity entries of two arrays of one shape differ, or ``""``: those must match exactly."""
+    if not np.array_equal(np.isnan(actual), np.isnan(ref)):
+        return "NaN pattern differs"
+    if not (
+        np.array_equal(np.isposinf(actual), np.isposinf(ref)) and np.array_equal(np.isneginf(actual), np.isneginf(ref))
+    ):
+        return "infinity pattern differs"
+    return ""
+
+
 def _close(actual, ref, rtol, atol_factor):
     actual, ref = np.asarray(actual, float), np.asarray(ref, float)
     if actual.shape != ref.shape:
         return False, f"shape {actual.shape} != {ref.shape}"
     if ref.size == 0:
         return True, ""
-    if not np.array_equal(np.isnan(actual), np.isnan(ref)):
-        return False, "NaN pattern differs"
-    keep = ~np.isnan(ref)
+    if why := _nonfinite_differs(actual, ref):
+        return False, why
+    keep = np.isfinite(ref)
     a, b = actual[keep], ref[keep]
     scale = float(np.max(np.abs(b))) if b.size else 0.0
     err = np.abs(a - b)
@@ -539,9 +568,9 @@ def _stat_close(actual, ref, mcse, margin=1.0):
     actual, ref = np.asarray(actual, float), np.asarray(ref, float)
     if actual.shape != ref.shape:
         return False, f"shape {actual.shape} != {ref.shape}"
-    if not np.array_equal(np.isnan(actual), np.isnan(ref)):
-        return False, "NaN pattern differs"
-    keep = ~np.isnan(ref)
+    if why := _nonfinite_differs(actual, ref):
+        return False, why
+    keep = np.isfinite(ref)
     a, b = actual[keep], ref[keep]
     se = np.zeros_like(ref) if mcse is None else np.broadcast_to(np.asarray(mcse, float), ref.shape)
     scale = float(np.max(np.abs(b))) if b.size else 0.0
@@ -606,6 +635,11 @@ def compare_cross_machine(ref, rec):
     differences = []
     if set(ref["values"]) != set(rec["values"]):
         return problems, differences
+    values = rec["values"]
+    if "lower_bound" in values and "upper_bound" in values:
+        lower, upper = np.asarray(values["lower_bound"]), np.asarray(values["upper_bound"])
+        if lower.shape == upper.shape and np.any(lower > upper):
+            problems.append((CROSS_MACHINE_RULE, "lower_bound exceeds upper_bound"))
     budget = rec.get("budget")
     for key, expected in ref["values"].items():
         if not isinstance(expected, (float, np.ndarray)):
@@ -614,6 +648,12 @@ def compare_cross_machine(ref, rec):
         keep = ~np.isnan(expected)
         if actual.shape != expected.shape or not np.array_equal(np.isnan(actual), ~keep) or not keep.any():
             continue
+        if key == "tau" and (np.any(actual <= 0) or np.any(np.diff(actual) <= 0)):
+            problems.append((CROSS_MACHINE_RULE, "tau must be positive and strictly increasing"))
+        if key in ("theta_real", "theta_imag") and np.any(actual <= 0):
+            problems.append((CROSS_MACHINE_RULE, f"{key} must be positive"))
+        if key.startswith("score_") and np.any((actual < 0) | (actual > 1)):
+            problems.append((CROSS_MACHINE_RULE, f"{key} must be in [0, 1]"))
         err = np.abs(actual[keep] - expected[keep])
         scale = float(np.max(np.abs(expected[keep])))
         relative = float(err.max()) / scale if scale > 0.0 else (0.0 if err.max() == 0.0 else float("inf"))
@@ -795,6 +835,12 @@ def main(argv=None) -> int:
             mode = "strict mode" if recorded_on not in (None, machine()) else "recording-machine mode"
             rule = "the recorded tolerance classes"
         print(f"golden check: {mode} (goldens recorded on {recorded_on}, this machine is {machine()}): {rule}")
+        if recorded_on not in (None, machine()):
+            # A NumPy upgrade on the recording machine alone makes the check tolerant: say so.
+            for part, then, now in fingerprint_differences(recorded_on, machine()):
+                print(f"differs from the recording environment: {part} {then} -> {now}")
+            if cross_machine:
+                print("the recorded tolerance classes do not apply in this environment; --strict applies them")
 
     start = time.perf_counter()
     report, selections = [], []

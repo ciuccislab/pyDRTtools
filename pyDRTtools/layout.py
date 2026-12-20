@@ -10,7 +10,7 @@ from PyQt5 import QtCore, QtWidgets
 
 from ._version import __version__
 from .lambda_selection import DEFAULT_ENVELOPE_THRESHOLD
-from .options import MAX_CUSTOM_TAU_NODES, MIN_RETAINED_DRAWS, BayesianOptions
+from .options import MAX_COLLOCATION_NODES, MIN_RETAINED_DRAWS, BayesianOptions
 
 LEFT_PANEL_MIN_WIDTH = 300
 LEFT_PANEL_MAX_WIDTH = 400
@@ -43,7 +43,7 @@ CUSTOM_TAU_FIELDS = (
         "tau_density",
         "pts / decade",
         "Basis nodes per decade of relaxation time, at least 1: the grid has round(decades × pts) + 1 nodes, "
-        f"at most {MAX_CUSTOM_TAU_NODES}. "
+        f"at most {MAX_COLLOCATION_NODES}. "
         "Importing a spectrum proposes [1/f_max, 1/f_min] rounded outward to whole decades at the density of the data.",
     ),
 )
@@ -81,6 +81,11 @@ ENVELOPE_TOOLTIP = (
     "justified; otherwise uses plug-in noise from the ridge residuals, which can merge peaks in near-noiseless spectra. "
     "Only Apply in the review dialog sets a custom lambda. The envelope is an analytic "
     "Gaussian surrogate, not a sampled credible band; confirm with a Bayesian DRT run."
+)
+INDUCTANCE_TOOLTIP = (
+    "A spectrum with Z'' > 0 at high frequency (cable or winding inductance) needs Fitting with Inductance or "
+    "Discard Inductive Data: without L the DRT, which is nonnegative, cannot fit it, and the run warns. The GUI "
+    "starts without inductance, as MATLAB DRTtools does; the API default is induct_used=1, with inductance."
 )
 LAMBDA_USED_TOOLTIP = "Regularization parameter of the latest run and the method that selected it."
 R_INF_TOOLTIP = "Series resistance of the ridge MAP."
@@ -199,7 +204,7 @@ class Ui_MainWindow:
         form.addRow(combo(box, "imaginary_choice"))
         row(form, "discre_label", "Discretization", combo(box, "discre_choice"), wrap=True)
         row(form, "data_used_label", "Fitted Data", combo(box, "data_used_choice"))
-        row(form, "induct_label", "Inductance", combo(box, "induct_choice"))
+        row(form, "induct_label", "Inductance", combo(box, "induct_choice"), tip=INDUCTANCE_TOOLTIP)
         row(form, "der_label", "Derivative Order", combo(box, "der_choice"), wrap=True)
         row(form, "lambda_choice_label", "Parameter Selection Method", combo(box, "lambda_choice"), wrap=True)
         row(form, "reg_param_label", "Regularization (λ)", self._make(line, box, "reg_param_entry"))

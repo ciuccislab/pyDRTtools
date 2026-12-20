@@ -11,6 +11,7 @@ import os
 import re
 import warnings
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -78,11 +79,15 @@ LAMBDA_NOTE = "Lambda sensitivity: "
 # The reason that the remedy of a flagged fast end of the 1/f grid gives for its 0.8 decades.
 REACHES_WINDOW = ": the grid then reaches 1/(2 pi f_max), the fastest time the data constrain."
 # What a flagged fast end of a grid that reaches 1/(2 pi f_max) = 1.59 us says instead of a remedy: of a peak there,
-# or of a DRT that has not decayed there.
+# or of a DRT that has not decayed there; then the possible causes, none of them asserted.
 BAND_LIMIT = (
-    r"The grid already reaches 1/\(2 pi f_max\), the fastest time the data constrain: the fast process lies at or "
-    r"beyond it, so the data determine neither R_inf nor (the position of the fastest peak|the fast end of the DRT), "
-    r"and a longer grid would trade its resistance against R_inf"
+    r"The grid already reaches 1/\(2 pi f_max\), the fastest time the data constrain, so the data fix neither R_inf "
+    r"nor (the position of the fastest peak|the fast end of the DRT)\. "
+)
+BAND_LIMIT_CAUSES = (
+    "Possible causes are a broad relaxation tail, truncation of the measured band at f_max with resistance "
+    "moved into R_inf, or a fast process at or beyond 1/(2 pi f_max) that the data do not resolve; measuring to "
+    "higher frequencies tells them apart."
 )
 
 
@@ -379,9 +384,10 @@ def test_the_default_grid_flags_a_fast_end_at_the_band_limit_without_an_extensio
     # comparison itself never warns at the band limit.
     sentence = grid_diagnostics.grid_sensitivity_sentence(sensitivity)
     assert f"R_inf changes from {result.resistance:.4g} to {sensitivity.resistance[1]:.4g} Ohm." in sentence
-    # R_inf: changed by the refit, not determined by the data, traded against; its values only in the comparison.
+    # R_inf: changed by the refit, not fixed by the data, one of the possible causes; its values only in the
+    # comparison, which comes before the closing sentences.
     assert f"{sentence} The grid already reaches" in edge and edge.count("R_inf") == 3 and "in this run" not in edge
-    assert edge.endswith("against R_inf. Measuring to higher frequencies resolves it.")
+    assert edge.endswith(BAND_LIMIT_CAUSES)
     assert sensitivity.level == "note"
     graded = grid_diagnostics.grid_sensitivity_level(sensitivity.moved_fraction[0], sensitivity.peak_shift_decades)
     assert (graded == "warning") is (case_id in BAND_LIMIT_COMPARISON_WOULD_WARN)
@@ -599,10 +605,8 @@ def test_a_process_past_the_band_limit_warns_that_the_data_do_not_determine_r_in
         result = api.run_simple(boundary20_spectrum("C19"), **STUDY_OPTIONS, **GUI_DEFAULT)
     assert result.resistance == pytest.approx(5.635, abs=5e-4)
     [edge] = [str(r.message) for r in caught if re.match(EDGE_PEAK_AT_LIMIT, str(r.message))]
-    assert (
-        "the fast process lies at or beyond it, so the data determine neither R_inf nor the position of the fastest "
-        "peak, and a longer grid would trade its resistance against R_inf." in edge
-    )
+    # A real process lies past the limit here, but the warning names it only as one possible cause.
+    assert re.search(BAND_LIMIT + re.escape(BAND_LIMIT_CAUSES), edge) and "the position of the fastest peak" in edge
 
 
 @pytest.mark.parametrize("case_id", ["C01", "C03", "C18"])
@@ -765,6 +769,21 @@ def test_a_fallback_beside_a_fast_end_at_the_band_limit_adds_nothing():
     assert result.suggested_tau_extension is None
 
 
+def test_a_strictly_larger_fallback_beside_a_fast_end_at_the_band_limit_adds_nothing():
+    # C06 again, with the search interval starting a decade lower (the case of astra/assessment 01ab706): mGCV selects
+    # the new lower end 1e-9 and blocked-kf-1se selects 1e-8, strictly larger, so the fallback does not rest on the
+    # tie at 1e-8 that the test above covers. The same assertions, and the method and lambda that were used.
+    entry = boundary20_spectrum("C06")
+    with expected_warnings(EDGE_PEAK_AT_LIMIT, allowed=(LOWER_END, R_INF_SPREAD)):
+        result = api.run_simple(entry, **STUDY_OPTIONS, **MGCV, lambda_interval=(1e-9, 100.0))
+    assert grid_diagnostics.reaches_band_limit(result.tau, entry.freq)
+    assert result.lambda_selection.fallback_reason and result.edge_peak is True
+    assert result.lambda_selection.effective_method == "blocked-kf-1se"
+    assert result.lambda_selection.requested_lambda < result.lambda_value
+    assert grid_diagnostics.FALLBACK_GRID_MESSAGE not in result.warnings
+    assert result.suggested_tau_extension is None
+
+
 # peak stability over lambda (grid_diagnostics.lambda_sensitivity) at lambda = 1e-3
 
 # The default grid, 1/(2 pi f) extended by 0.8 decades on the slow side.
@@ -840,15 +859,11 @@ def test_peaks_that_lambda_does_not_move_are_not_noted(case_id):
 
 
 def _import_report():
-    """Import scripts/boundary20.py, undoing the thread variables it sets for its workers."""
-    environment = dict(os.environ)
+    """Keep the script's worker thread settings local to this import."""
     spec = importlib.util.spec_from_file_location("boundary20_report", ROOT / "scripts" / "boundary20.py")
     module = importlib.util.module_from_spec(spec)
-    try:
+    with patch.object(os, "environ", os.environ.copy()):
         spec.loader.exec_module(module)
-    finally:
-        os.environ.clear()
-        os.environ.update(environment)
     return module
 
 

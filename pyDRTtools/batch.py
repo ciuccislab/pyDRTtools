@@ -11,6 +11,7 @@ from .exceptions import ExportError
 from .io import (
     BATCH_ITEM_TABLES,
     BAYESIAN_SUMMARY_KEYS,
+    SERIES_DIAGNOSTIC_KEYS,
     bayesian_drt_columns,
     bayesian_summary,
     eis_table,
@@ -21,6 +22,7 @@ from .io import (
     normalize_filesystem_path,
     os_error_text,
     peak_companion_writer,
+    series_terms,
     spreadsheet_safe_cell,
     table_writer,
     write_together,
@@ -57,7 +59,12 @@ SUMMARY_COLUMNS = (
     *WINDOW_FRACTION_KEYS,
     *(f"bayesian_{key}" for key in BAYESIAN_SUMMARY_KEYS + ("warnings",)),
     *GRID_SUMMARY_COLUMNS,
+    # Last, so that a script that reads the columns by position finds the others where they were.
+    "impedance_unit",
+    *SERIES_DIAGNOSTIC_KEYS,
 )
+# The columns that io.series_terms fills for every result, BHT included.
+SERIES_SUMMARY_COLUMNS = ("resistance", "inductance", *SERIES_DIAGNOSTIC_KEYS)
 _UNSAFE_CHARACTERS = re.compile(r"[^A-Za-z0-9_.-]+")
 _WINDOWS_RESERVED_NAMES = {"CON", "PRN", "AUX", "NUL", *(f"{p}{i}" for p in ("COM", "LPT") for i in range(1, 10))}
 
@@ -141,6 +148,8 @@ def _summary_row(item, folder: Path) -> dict:
         "method": item.method,
         "imaginary": item.imaginary or "",
         **dict.fromkeys((key for key in SUMMARY_COLUMNS if key.startswith("lambda")), ""),
+        # That of the result, as in metadata.json; empty for an input that could not be read.
+        "impedance_unit": getattr(result, "impedance_unit", None) or item.impedance_unit or "",
     }
     if simple is not None:
         selection = simple.lambda_selection
@@ -151,13 +160,15 @@ def _summary_row(item, folder: Path) -> dict:
                 "lambda_selection_method": selection.effective_method,
                 "lambda_fallback_reason": selection.fallback_reason,
                 "lambda_at_boundary": selection.at_boundary,
-                "resistance": simple.resistance,
-                "inductance": simple.inductance,
                 **simple.window_fractions(),
             }
         )
     if simple is not None:
         row.update(_grid_summary(simple))
+    if result is not None:
+        # A BHT item gives the R_inf and L_0 of its own fit; its lambda stays empty.
+        terms = series_terms(result)
+        row.update({key: "" if terms[key] is None else terms[key] for key in SERIES_SUMMARY_COLUMNS})
     if method == METHOD_BAYESIAN:
         for key, value in bayesian_summary(result.diagnostics, result.warnings).items():
             row[f"bayesian_{key}"] = "|".join(map(str, value)) if isinstance(value, (list, tuple)) else value
@@ -186,9 +197,16 @@ def export_batch(results: BatchResult, output_dir, *, run_options=None) -> list:
     ``drt_peaks.csv``, laid out as by :func:`pyDRTtools.io.export_drt`, with
     the peaks in ``metadata.json``. The root receives
     ``batch_summary.csv``, whose ``warnings`` column joins the warnings of
-    each item with `` | `` and whose last columns, :data:`GRID_SUMMARY_COLUMNS`,
+    each item with `` | ``, whose columns :data:`GRID_SUMMARY_COLUMNS`
     hold the scalar grid state of a ridge-based item (empty where it was not
-    computed), and, when an item failed, ``failures.csv``. Every
+    computed), whose column ``impedance_unit`` gives the unit of the item's
+    resistance and inductance ("Ω", or an area-specific unit such as
+    "Ω cm²"; empty for an input that could not be read), and whose last
+    columns are the :func:`pyDRTtools.io.series_terms` ``inductance_mode``,
+    ``discarded_inductive_points`` and ``relative_residual`` of the fit
+    (``resistance`` and ``inductance`` are those of the BHT fit for a BHT
+    item, whose ``lambda`` and ``relative_residual`` stay empty), and, when an
+    item failed, ``failures.csv``, with the same columns. Every
     file is written to a temporary name first and then renamed. The files
     of one item are written as one unit, as :func:`pyDRTtools.io.export_drt`
     writes its own (:func:`pyDRTtools.io.write_together`), and so are
@@ -234,7 +252,7 @@ def export_batch(results: BatchResult, output_dir, *, run_options=None) -> list:
             if item.imaginary is not None:
                 options.update(imaginary=item.imaginary, imaginary_source=item.imaginary_source)
             payload = {
-                **export_metadata(item.result, options),
+                **export_metadata(item.result, options, impedance_unit=item.impedance_unit),
                 "input": item.input,
                 "method": item.method,
                 "status": item.status,

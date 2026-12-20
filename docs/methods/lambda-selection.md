@@ -3,7 +3,9 @@
 The ridge DRT minimizes `||A x - Z||^2 + lambda * x.T @ M @ x` with `x >= 0`
 for the DRT coefficients. `cv_type` chooses how λ is selected. Each method
 does exactly what its name says; the only exception is the lower-end
-fallback below, which warns and records the method it used. The API default
+fallback below, which warns and records the method it used. With the default
+mGCV that fallback often sets λ
+([Which selector ran](#which-selector-ran)). The API default
 is `mGCV`; the GUI starts at `custom` with
 λ = 1e-3 (`RidgeOptions.reg_param`), see [User guide](../user-guide.md).
 
@@ -100,7 +102,7 @@ or a diffusion tail. `fallback_on_boundary` of `RidgeOptions`,
 
 | `fallback_on_boundary` | A lower-end `GCV`, `mGCV`, `rGCV` or `kf` selection |
 | --- | --- |
-| `"auto"` (default) | is replaced by the `blocked-kf-1se` selection with the same interval settings when that λ is strictly larger and neither on the upper end of its widened grid nor above `lambda_interval`, and kept otherwise, as on a noise-free spectrum that the basis represents; on the default grid, and on every other `tau_extension` of `tau = 1/(2 pi f)`, an interior `GCV`, `mGCV` or `rGCV` selection is tested this way too when the same selector selects the lower end on the legacy grid ([below](#the-legacy-grid-test-of-the-default-grid)) |
+| `"auto"` (default) | is replaced by the `blocked-kf-1se` selection with the same interval settings when that λ is not smaller (larger, or the lower end itself) and neither on the upper end of its widened grid nor above `lambda_interval`, and kept otherwise, as on a noise-free spectrum that the basis represents; on the default grid, and on every other `tau_extension` of `tau = 1/(2 pi f)`, an interior `GCV`, `mGCV` or `rGCV` selection is tested this way too when the same selector selects the lower end on the legacy grid ([below](#the-legacy-grid-test-of-the-default-grid)) |
 | `True` | is always replaced by the `blocked-kf-1se` selection, which widens its grid beyond the interval where its rule touches an end |
 | `False` | is kept, with the boundary warning above |
 
@@ -108,19 +110,61 @@ The replacement issues a `RuntimeWarning` and records `requested_method`,
 `effective_method` (`blocked-kf-1se`) and a one-line `fallback_reason` in
 `result.lambda_selection` (and in the `.metadata.json` of exports, the batch
 summary, the GUI and the CLI); `requested_lambda` keeps the λ that the
-requested method selected (in the `.metadata.json`, and in `describe()`, as
-in `lambda = 0.000158489 (blocked-kf-1se; mGCV selected 1e-08)`).
+requested method selected (in the `.metadata.json`, and in `describe()`, which
+says in words that the fallback ran, as in `lambda = 0.001 (blocked-kf-1se, by
+fallback from the requested mGCV, which selected 2.19727e-06)` for
+`LIB_data.txt`; a run that did not fall back names one method, as in
+`lambda = 0.000544267 (mGCV)`).
 `result.options` keep the requested `cv_type` and `fallback_on_boundary`.
 `result.lambda_selection.fallback` says what became of the fallback that
 `fallback_reason` explains: `"used"`, `"refused"` (by `"auto"`, below) or
 `"not applicable"` (too few frequencies for blocked validation, or no finite
 held-out loss); it is empty when none was triggered, and when `"auto"`
-kept the selection because `blocked-kf-1se` found no larger λ.
+kept the selection because `blocked-kf-1se` found a smaller λ.
 `result.lambda_selection.fallback_trigger` says what asked `blocked-kf-1se`:
 `"lower_end"` (the selection lies on the lower end), `"legacy_lower_end"`
 (the [legacy-grid test](#the-legacy-grid-test-of-the-default-grid)
 of the default grid and its extensions), or empty when it was not asked. `summary()`, and so the
 `.metadata.json` of exports, holds both.
+
+### Which selector ran
+
+With the default `cv_type="mGCV"` and `fallback_on_boundary="auto"`, the λ
+of a run is often the λ of `blocked-kf-1se`, not of mGCV: mGCV is replaced
+by blocked K-fold validation with the one-standard-error rule whenever it
+stops at the lower end of its search, on the run's grid or, on the default
+grid, on the legacy grid. In the Boundary20 study of the 2.5.1 test report
+(20 sums of RC elements, four grids, mGCV requested;
+`scripts/boundary20.py`), this happened in 61 of 80 runs, 17 of the 20 on
+the default grid, and 10 of the 11 fast targets recovered on the default
+grid were recovered at the `blocked-kf-1se` λ; the study gives the same
+counts with this release. The bundled measured battery spectra fall back
+too (below). So a run "with mGCV" has often not been regularized by mGCV.
+
+The result always names both selectors: `requested_method` and
+`effective_method` of `result.lambda_selection`, the `.metadata.json` of
+exports, the `lambda_selection_requested_method` and
+`lambda_selection_effective_method` rows of the exported tables and the
+columns of `batch_summary.csv`. The summaries say it in words:
+`describe()` (above), the first line of the GUI summary and **Details**, and
+`result.ridge.lambda_summary()`, which the batch command line prints for
+every file and which adds the [peak sensitivity](#what-a-quiet-run-does-not-show):
+
+```python
+from pyDRTtools import example_eis_path, run_simple
+
+result = run_simple(example_eis_path())
+print(result.lambda_summary())
+# lambda = 0.000544267 (mGCV). Peak sensitivity: 5, 4 and 3 DRT peaks at lambda/10 = 5.44e-05, ...
+kept = run_simple("tutorial/data/measured/LIB_data.txt", fallback_on_boundary=False)
+print(kept.lambda_selection.describe())  # mGCV's own lambda, 2.2e-06: the fallback is off
+```
+
+`fallback_on_boundary=False` turns the fallback off and keeps the selection
+of the requested method, with its boundary warning when it lies on an end of
+the interval. It is an option of the API (`RidgeOptions`, `BayesianOptions`,
+`PeakOptions`); the GUI and the command line always use `"auto"`. No setting
+changes how mGCV itself scores λ.
 
 `"auto"` does not use a `blocked-kf-1se` λ on the upper end of its widened
 grid or above the upper bound of `lambda_interval`. There the held-out loss
@@ -153,7 +197,12 @@ short of `1/(2 pi f_max)`, such as the legacy grid, the run adds a
 grid is extended. A grid that reaches `1/(2 pi f_max)`, the default grid
 included, has nothing left to extend on the fast side, and the sentence is
 not added: C06 under mGCV on the default grid falls back to
-`blocked-kf-1se` and is flagged by its edge peak, without it. λ itself is
+`blocked-kf-1se`, which selects the lower end 1e-8 itself, and is flagged by
+its edge peak, without it. (Such a tie counts as the `blocked-kf-1se`
+selection. Before 2.5.5 the two values were compared as floats, and the
+scanned lower end is `exp(log(1e-8))`, a few units in the last place below
+or above 1e-8: the run fell back on Windows and on Linux with NumPy 2.5.5,
+and kept mGCV on Linux with NumPy 1.26.0.) λ itself is
 not changed. Only the final fit decides: on the
 bundled battery spectra on the legacy grid the lower-end mGCV solution is
 edge-flagged as well, and there the fallback is right. Their final fits, and
@@ -220,7 +269,7 @@ no `tau_grid`), and on every other `tau_extension` of
 with the same interval settings and no fallback, selects again on the legacy
 grid `tau = 1/f` of the same spectrum and options. When that selection lies
 on the lower end, `blocked-kf-1se` is asked exactly as after a lower-end
-selection, on the grid of the run: its λ is used when it is strictly larger
+selection, on the grid of the run: its λ is used when it is not smaller
 than the selection and neither on the upper end of its widened grid nor
 above `lambda_interval`; otherwise the selection is kept, as above. The
 selection and the fit stay on the grid of the run; the legacy grid only
@@ -308,6 +357,45 @@ larger is kept silently, one on the upper end of its widened grid or above
 the interval with the warning above. When the system on `1/f` cannot be
 assembled or scored, the selection is kept and a run note says why; the run
 never fails for this test.
+
+## What a quiet run does not show
+
+A run without warnings or notes does not show that the spectrum holds no
+other process. Two Boundary20 cases (study options: Gaussian basis, FWHM
+coefficient 0.5, first-order penalty, combined data, no inductance; default
+grid; 101 frequencies from 100 kHz to 1 Hz, R_inf = 2 Ω) show the two ways a
+weak process beside a large one goes wrong:
+
+- **C11, missed without a message.** A noise-free 0.01 Ω RC at 2.5 µs beside a
+  10 Ω RC at 10 ms. At the fixed λ = 1e-3 of the GUI the DRT has no maximum
+  in the region of the weak process, and the run ends with no warning and
+  no note: its one peak, at 10 ms, is the same at λ/10, λ and 10λ. Under
+  mGCV the run falls back to `blocked-kf-1se` (λ = 6.3e-7), whose maximum
+  lies 0.2 decades from 2.5 µs, and its only warning is that of the
+  fallback.
+- **C14, several candidates.** The same circuit with 0.1 Ω and noise of SD
+  0.02 Ω. mGCV keeps its own λ (7.7e-6), and the DRT has two maxima in the
+  region of the weak process, at 1.59 µs and 3.2 µs. The second moves by
+  0.30 decades at λ/10 and 10λ, so the run reports it as unstable.
+
+Comparing the DRT at λ/10, λ and 10λ is the check for such peaks, and every
+ridge run already makes it (`result.lambda_sensitivity`,
+[Peak stability](tau-convention.md#peak-stability)). Its result is a run note
+and the peak sensitivity line of `lambda_summary()` and of the GUI
+**Details**, as for C14: "Peak sensitivity: 2, 3 and 2 DRT peaks at
+lambda/10 = 7.69e-07, lambda = 7.69e-06 and 10 lambda = 7.69e-05; 1 of the 3
+at lambda moves by more than 0.1 decades or vanishes (at lambda/10,
+10 lambda): 3.2e-06 s (1.59e-06 s, 1.64e-06 s)." It cannot see what no fit
+shows: C11's 0.01 Ω never reaches the 0.5 % prominence that counts as a peak,
+at any of the three λ. Treat a quiet run as "nothing found at this λ and in
+this band", not as proof that no further process exists, and measure to
+higher frequencies where a fast process matters.
+
+Smoothing more is no remedy. On the noisy two-ZARC example of the 2.5.1 test
+report, mGCV had the smallest DRT error (16.1 %, against 23.0 % for
+`blocked-kf-1se` and 20.8 % for a fixed λ = 1e-3), while recording its three
+small unstable peaks in its notes. A larger λ across the board would remove
+those peaks and bias the large ones.
 
 ## Blocked cross-validation (`blocked-kf-1se`)
 
@@ -402,8 +490,10 @@ The review dialog says when every scanned λ passed: the proposal is then the
 smallest λ of the scan (1e-8), not a threshold crossing, and you should fix λ
 yourself or scan lower (`at_grid_minimum` in the API).
 
-With a known σ_n the scan also compares it with the noise σ̂ that a default
-run without σ_n estimates from its residuals ([Noise level](bayesian.md#noise-level)).
+With a known σ_n the scan also compares it with the residual scale σ̂ of a
+default run without σ_n ([Noise level](bayesian.md#noise-level)). σ̂ holds the
+misfit of the model as well as the noise, so it is a residual scale (noise plus
+model misfit), not an estimate of the noise alone.
 `sigma_ratio` holds σ̂ / σ_n, one value per supplied component. If σ_n is
 right, ν σ̂² / σ_n² follows a χ² distribution with the ν residual degrees of
 freedom of that fit, so a ratio outside `sqrt(χ²_ν quantile / ν)` at 1e-6 and 1 − 1e-6
@@ -411,8 +501,15 @@ freedom of that fit, so a ratio outside `sqrt(χ²_ν quantile / ν)` at 1e-6 an
 probability below 2e-6. A `(sigma_re, sigma_im)` pair on combined data gives
 one ratio per part, each estimated from half of the rows with ν/2 degrees of
 freedom, so its band is wider. For a ratio outside its band
-`sigma_mismatch` is set and the dialog says
-whether the supplied noise looks too small or too large. On
+`sigma_mismatch` is set and the dialog gives σ̂ as the residual scale, in the unit of the
+**Known σ_n** field (`Ohm`, or `Ohm cm²` for an area-specific spectrum), and says
+whether the supplied noise looks too small or too large. A ratio above 1 can
+also come from misfit, and on a sharp spectrum a ratio far above 1 indicates
+misfit: on an ideal RC (0.3 Ω in series with 1 Ω and τ = 0.1 s, 41
+frequencies from 10 kHz to 10 mHz) with 0.001 Ω of noise (0.000978 Ω
+realised), σ̂ is 0.00638 Ω, and the noise-free spectrum already gives
+0.00652 Ω. The number, and the band built from it, are those of earlier
+versions; only their name changed. On
 `tutorial/data/2ZARC2.csv` (σ = 0.05 Ω) σ_n = 0.001 gives a ratio of 52.59 and
 σ_n = 0.05 gives 1.052. A ratio inside the band only means that σ_n is
 consistent with the residuals. The residuals at the proposed λ are no

@@ -257,6 +257,24 @@ def test_the_mixing_check_stops_a_chain_that_rarely_moves(monkeypatch):
     assert (info.value.capped, info.value.accepted) == (0, 3)
 
 
+@pytest.mark.parametrize("caps", [50, 51])
+def test_mixing_stop_requires_strictly_more_than_half_capped(monkeypatch, caps):
+    # Characterization. Interleave moves so that this isolates the per-chain mixing check.
+    capped = iter([True, False] * 49 + [True, caps == 51])
+
+    def trajectory(sigma, diagonal, g, b, velocity, travel, limit):
+        return (None, limit) if next(capped) else (b, 0)
+
+    monkeypatch.setattr(hmc, "_trajectory", trajectory)
+    if caps == 51:
+        with pytest.raises(hmc.HMCMixingError) as info:
+            hmc.generate_tmg(Q, R, X0, L=100, rng=0, mixing_check=True)
+        assert info.value.capped == 51 and info.value.accepted == 49
+    else:
+        _, stats = hmc.generate_tmg(Q, R, X0, L=100, rng=0, mixing_check=True)
+        assert stats["capped"] == stats["accepted"] == 50
+
+
 def test_the_mixing_check_passes_a_mixing_chain_and_is_off_by_default():
     Xs, stats = hmc.generate_tmg(Q, R, X0, L=300, rng=0, mixing_check=True, random_time=True)
     assert Xs.shape == (2, 300) and stats["capped"] == 0

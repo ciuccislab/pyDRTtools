@@ -5,8 +5,10 @@ fixture is marked ``gui`` by conftest.py and skipped without PyQt5.
 """
 
 import dataclasses
+import importlib.util
 import json
 import logging
+import multiprocessing
 import os
 import subprocess
 import sys
@@ -19,15 +21,15 @@ import matplotlib
 import numpy as np
 import pytest
 from boundary20 import LEGACY_GRID, STUDY_OPTIONS, boundary20_spectrum
-from conftest import ROOT, example_subset, read_table
+from conftest import ROOT, example_subset, read_table, refuse_worker_processes, write_zplot, zarc_impedance
 from matplotlib.figure import Figure
 
 import pyDRTtools
-from pyDRTtools import api, bht_run, grid_diagnostics, io, plotting, rbf_kernels, run_warnings
+from pyDRTtools import BHT, api, bht_run, grid_diagnostics, io, plotting, rbf_kernels, run_warnings
 from pyDRTtools.about import AUTHORS, CITATION, HOMEPAGE, ISSUES
 from pyDRTtools.exceptions import OptionError
 from pyDRTtools.lambda_selection import suggest_lambda_by_envelope
-from pyDRTtools.options import BayesianOptions, BHTOptions, PeakOptions
+from pyDRTtools.options import MAX_COLLOCATION_NODES, BayesianOptions, BHTOptions, PeakOptions
 from pyDRTtools.results import SimpleResult
 from pyDRTtools.spectrum import collocation_tau
 
@@ -35,11 +37,16 @@ try:
     from PyQt5 import QtCore, QtGui, QtTest, QtWidgets
     from PyQt5.QtWidgets import QFileDialog, QMessageBox
 
-    from pyDRTtools import GUI, gui_style
+    from pyDRTtools import GUI, gui_style, layout
 except ImportError:
     GUI = None
 
 EXAMPLE = str(pyDRTtools.example_eis_path())
+# The summary of a Simple run of the example at the window's start values: lambda, series terms, relative residual.
+EXAMPLE_SUMMARY = (
+    "lambda = 0.001 (custom). Series terms: L not fitted (Fitting w/o Inductance), R_inf = 10.00448 Ohm. "
+    "Relative residual 0.22 %"
+)
 MEASURED = ROOT / "tutorial" / "data" / "measured"
 # The options that set_ridge_widgets_off_default enters: every one differs from the value its widget starts at.
 RIDGE_OFF_DEFAULT = {
@@ -585,6 +592,33 @@ def test_import_status_names_the_file_before_its_folder(app, window, dialogs, tm
     assert window.statusBar().currentMessage() == f"Imported file: spectrum.csv in {folder}"
 
 
+def test_a_zplot_file_imports_like_the_same_spectrum_saved_as_csv(app, window, dialogs, tmp_path, monkeypatch):
+    # The dialog offers .z files, and a ZPlot file shows the spectrum of its Z'(a) and Z''(b), not Ampl and Bias.
+    filters = []
+
+    def open_file(_parent, _caption, _folder, name_filter, *args, **kwargs):
+        filters.append(name_filter)
+        return dialogs["open"].pop(0), ""
+
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", open_file)
+    freq = np.logspace(5.0, -1.0, 37)
+    columns = write_zplot(tmp_path / "cell.z", freq, zarc_impedance(freq, elements=((100.0, 1e-3, 0.9),)))
+    rows = "".join(",".join(repr(float(value)) for value in row) + "\n" for row in zip(*columns))
+    (tmp_path / "cell.csv").write_text("freq,Z',Z''\n" + rows, encoding="utf-8")
+    shown = {}
+    for name in ("cell.z", "cell.csv"):
+        loaded(app, window, dialogs, str(tmp_path / name))
+        data = window.data
+        shown[name] = [data.freq, data.Z_prime, data.Z_double_prime, data.Z_exp, data.tau, data.tau_fine, drawn(window)]
+        assert (data.imaginary_source, data.impedance_unit) == ("default", "Ω")
+        assert window.statusBar().currentMessage() == f"Imported file: {name} in {tmp_path}"
+    assert "*.z" in filters[0].split(";;")[0].partition("(")[2].rstrip(")").split()
+    np.testing.assert_array_equal(shown["cell.z"][1], columns[1])
+    for z_value, csv_value in zip(shown["cell.z"], shown["cell.csv"]):
+        np.testing.assert_array_equal(z_value, csv_value)
+    assert not dialogs["errors"] and not dialogs["warnings"]
+
+
 def test_export_status_names_the_files_before_their_folder(app, window, dialogs, tmp_path):
     # Up to 151 characters, but without long-path support Windows creates no folder whose path exceeds 247.
     room = min(151, 247 - len(str(tmp_path)) - 1)
@@ -661,7 +695,12 @@ def test_the_views_of_the_window_keep_their_look_whatever_the_settings_of_the_pr
                 "bottom": (True, "#3a3f47"),
                 "top": (False, "#3a3f47"),
             }, view
-            assert ax.get_legend() is None or not ax.get_legend().get_frame_on(), view
+            legend = ax.get_legend()
+            if legend is not None and legend.get_bbox_to_anchor().y0 <= ax.bbox.y1:  # not the one above the axes
+                # Inside the axes a white box without a border, so the grid lines stop at the labels.
+                frame = legend.get_frame()
+                assert legend.get_frame_on() and matplotlib.colors.to_hex(frame.get_facecolor()) == "#ffffff", view
+                assert frame.get_edgecolor()[3] == 0, view
 
         _draw_every_view_and_export(app, window, dialogs, (tmp_path / "plot.png").as_posix(), inspect)
         window.close()
@@ -1124,6 +1163,8 @@ def test_custom_range_fields_are_enabled_only_for_custom_range_and_disable_the_e
     assert custom_texts(ui) == ("1e-07", "1000", "10")  # the proposal without data
 
 
+@pytest.mark.gui
+@pytest.mark.skipif(GUI is None, reason="the GUI needs PyQt5")
 def test_the_custom_range_grid_and_its_suggestion_follow_the_drttools_rules():
     np.testing.assert_array_equal(GUI.custom_tau_grid(("1e-4", "1e3", "10")), np.logspace(-4, 3, 71))
     assert GUI.custom_tau_grid((" 1 ", "100", "2.25")).size == 6  # round(2 * 2.25) + 1, the half rounded up
@@ -1135,6 +1176,8 @@ def test_the_custom_range_grid_and_its_suggestion_follow_the_drttools_rules():
     assert GUI.suggested_custom_tau() == GUI.DEFAULT_CUSTOM_TAU == ("1e-07", "1000", "10")
 
 
+@pytest.mark.gui
+@pytest.mark.skipif(GUI is None, reason="the GUI needs PyQt5")
 @pytest.mark.parametrize(
     ("texts", "nodes"), [(("1e-6", "100", "1e12"), "8000000000001"), (("1e-6", "100", "1000"), "8001")]
 )
@@ -1145,6 +1188,57 @@ def test_a_custom_range_of_more_than_2000_nodes_is_refused_before_it_is_built(te
         GUI.custom_tau_grid(("1e-6", "100", "1e300"))  # more nodes than a float counts
     assert GUI.custom_tau_grid(("1e-7", "1e3", "199")).size == 1991
     assert GUI.custom_tau_grid(("1e-7", "1e3", "199.9")).size == 2000
+
+
+@pytest.mark.gui
+@pytest.mark.skipif(GUI is None, reason="the GUI needs PyQt5")
+@pytest.mark.parametrize(
+    ("freq", "suggestion"),
+    [
+        (100.0 + 0.01 * np.arange(5), ("0.001", "0.01", "1999")),  # 23030 points per decade in the data
+        (100.0 + 0.001 * np.arange(5), ("0.001", "0.01", "1999")),
+        (np.logspace(5.0, -2.0, 5000), ("1e-05", "100", "285")),  # 714 points per decade in the data, 7 decades
+        (np.logspace(5.0, -1.0, 1999), ("1e-05", "10", "333")),  # the density of the data: 1999 nodes
+    ],
+)
+def test_the_suggested_custom_range_never_exceeds_the_node_limit(freq, suggestion):
+    assert GUI.suggested_custom_tau(freq) == suggestion
+    assert GUI.custom_tau_grid(suggestion).size <= MAX_COLLOCATION_NODES
+
+
+def test_a_grid_too_large_to_fit_shows_its_refusal_in_the_preview_and_starts_no_assembly(
+    app, window, dialogs, monkeypatch, tmp_path
+):
+    armed, reached = [True], []
+
+    def refuse(name, real):
+        def assembler(*args, **kwargs):
+            if armed[0]:
+                reached.append(name)
+                raise AssertionError(f"{name} was reached")
+            return real(*args, **kwargs)
+
+        return assembler
+
+    for name in ("compute_epsilon", "assemble_A_re_im", "assemble_regularization_M"):
+        monkeypatch.setattr(rbf_kernels, name, refuse(name, getattr(rbf_kernels, name)))
+    freq = 100.0 + 0.001 * np.arange(5)
+    Z = 1.0 + 1.0 / (1.0 + 1j * 2.0 * np.pi * freq * 1e-3)
+    path = tmp_path / "narrow.csv"
+    np.savetxt(path, np.column_stack((freq, Z.real, Z.imag)), delimiter=",")
+    ui = loaded(app, window, dialogs, str(path)).ui
+    preview = ui.effective_epsilon_entry.text()
+    assert preview.startswith("The collocation grid would have 184,216 nodes") and "253 GiB" in preview
+    assert ui.effective_epsilon_entry.toolTip() == preview
+    run(app, window, window.simple_run_callback)
+    assert window.result is None and dialogs["errors"][-1][1].startswith(preview)
+    assert reached == []
+    # The measured nodes alone: the preview shows epsilon again, and the run fits them.
+    armed[0] = False
+    ui.tau_extension_entry.setText("0; 0")
+    app.processEvents()
+    assert float(ui.effective_epsilon_entry.text()) > 0.0
+    assert ui.effective_epsilon_entry.toolTip() == layout.EPSILON_TOOLTIP
 
 
 def test_typing_a_custom_range_too_dense_lets_no_exception_out_and_a_run_restores_it(app, window, dialogs, monkeypatch):
@@ -1379,6 +1473,11 @@ def test_bayesian_run_shows_the_band_and_its_details(app, window, dialogs, tmp_p
     window.show_details()
     _title, text, _info = dialogs["shown"][-1]
     assert result.message.splitlines()[0] in text
+    # The sampling summary does not name the lambda rule: the lambda line and the peak sensitivity follow it.
+    ridge = result.ridge
+    sensitivity = grid_diagnostics.lambda_sensitivity_summary(ridge.lambda_sensitivity)
+    assert "\nlambda = 0.001 (custom).\n" + sensitivity + "\n" in text
+    assert ridge.lambda_summary() == f"lambda = 0.001 (custom). {sensitivity}"
 
 
 def test_a_bayesian_run_on_a_sharp_spectrum_names_the_rejection_sampler(app, window, dialogs):
@@ -1416,6 +1515,28 @@ def test_cancelling_a_bayesian_run_keeps_the_data_and_reports_it(app, window, di
     assert window.result is None
     assert not dialogs["errors"]
     assert window.ui.simple_run_button.isEnabled() and not window.ui.cancel_button.isVisible()
+
+
+def test_cancelling_a_parallel_bayesian_run_leaves_no_worker_process(app, window, dialogs, worker_processes):
+    """T1. The window samples its chains in worker processes (parallel=True). Cancelled while they sample, the run
+    leaves none behind: every worker has exited within 30 s of the end of the job."""
+    loaded(app, window, dialogs)
+    window.ui.sample_no_entry.setText("200000")  # minutes of sampling: the cancel comes while the chains run
+    chains = int(window.ui.bayesian_chains_entry.text())
+    before = set(multiprocessing.active_children())
+    window.bayesian_run_callback()
+    workers, deadline = set(), time.monotonic() + 120
+    while len(workers) < min(chains, os.cpu_count()) and time.monotonic() < deadline:
+        app.processEvents(QtCore.QEventLoop.AllEvents, 50)
+        workers |= set(multiprocessing.active_children()) - before
+        time.sleep(0.01)
+    assert len(workers) == min(chains, os.cpu_count()) and os.getpid() not in {worker.pid for worker in workers}
+    window.cancel_run()
+    wait(app, window)
+    assert window.result is None and not dialogs["errors"]
+    for worker in workers:
+        worker.join(timeout=30)
+    assert not [worker.pid for worker in workers if worker.is_alive()]
 
 
 def _simple_executor():
@@ -1465,7 +1586,7 @@ def test_cancel_is_disabled_once_the_result_has_arrived(app, window, dialogs, mo
     [note] = result.notes
     assert note.startswith("Lambda sensitivity: ")
     # The summary stays, with a pointer to the notes.
-    assert window.statusBar().currentMessage() == "Simple DRT run completed. lambda = 0.001 (custom); notes in Details."
+    assert window.statusBar().currentMessage() == f"Simple DRT run completed. {EXAMPLE_SUMMARY}; notes in Details."
 
 
 def test_showing_a_result_leaves_the_actions_disabled_until_the_worker_has_retired(app, window, dialogs, monkeypatch):
@@ -1559,8 +1680,43 @@ def test_a_peak_run_lists_its_peaks_in_the_details_and_the_status_bar(app, windo
     assert "Peak 1: tau = 0.1 s, height = " in text and "Peak 2: tau = 1.62 s, height = " in text
     sigma = table["sigma_ln_tau"][0]
     assert f"width = {sigma / np.log(10):.3g} decades (sigma = {sigma:.3g} in ln tau)" in text
-    assert f"area = {table['peak_area_ohm'][0]:.4g} Ohm." in text
-    assert f"Relative L2 error of the peak fit: {result.relative_l2_error:.3g}." in text
+    # Each peak says where its seed came from; the fit error names the curve it is measured against.
+    assert table["seed_origin"].tolist() == ["drt_maximum", "residual"]
+    assert f"area = {table['peak_area_ohm'][0]:.4g} Ohm, seeded on a maximum of the DRT." in text
+    assert f"area = {table['peak_area_ohm'][1]:.4g} Ohm, seeded on the residual." in text
+    assert f"Relative L2 error of the peak fit against the ridge DRT: {result.relative_l2_error:.3g}." in text
+
+
+@pytest.mark.filterwarnings("ignore:\\d peaks requested", "ignore:Peak fit relative L2 error")  # in the details
+@pytest.mark.filterwarnings("ignore::pyDRTtools.grid_diagnostics.CollocationGridWarning")
+@pytest.mark.parametrize(("method", "policy"), [("combine", "most_prominent"), ("separate", "high_frequency_first")])
+def test_four_then_five_peaks_on_lib_data_with_the_inductance_fitted_give_four_then_five_components(
+    app, window, dialogs, method, policy
+):
+    # A Simple run with the inductance fitted, then 4 and 5 Gaussians. At the start-up lambda the DRT of LIB_data has
+    # three maxima: a frequency-ordered separate fit runs out of them and must seed the rest on the residual and say
+    # so, not fail.
+    loaded(app, window, dialogs, str(MEASURED / "LIB_data.txt"))
+    ui = window.ui
+    choose(ui.induct_choice, 1)
+    ridge = run(app, window, window.simple_run_callback)
+    choose(ui.peak_method_choice, method)
+    choose(ui.peak_selection_policy_choice, policy)
+    for n_peaks in (4, 5):
+        ui.peak_num_entry.setText(str(n_peaks))
+        result = run(app, window, window.peak_analysis_run_callback)
+        assert result.options.induct_used == 1 and result.options.N_peaks == n_peaks
+        assert result.component_curves.shape == (n_peaks, ridge.out_tau.size)
+        np.testing.assert_array_equal(result.ridge.gamma, ridge.gamma)
+        assert all(f"Peak {k}: tau = " in window._details for k in range(1, n_peaks + 1))
+        on_maxima = result.component_seed_origins.count("drt_maximum")
+        exhausted = f"{n_peaks} peaks requested: {on_maxima} seeded on DRT maxima, {n_peaks - on_maxima} on the"
+        if policy == "high_frequency_first":
+            assert on_maxima == 3 and any(text.startswith(exhausted) for text in result.warnings)
+            assert f"Warning: {exhausted}" in window._details
+        else:
+            assert not any(text.startswith(exhausted) for text in result.warnings)
+    assert not dialogs["errors"]
 
 
 @pytest.mark.parametrize("reason", ["", "planned fallback"])
@@ -1587,6 +1743,61 @@ def test_a_lambda_at_the_end_of_the_search_interval_says_so_in_lambda_used(app, 
     assert used.text().endswith("(custom)") and used.toolTip() == GUI.layout.LAMBDA_USED_TOOLTIP
 
 
+def _lambda_rows_of_table(path):
+    """The requested and the effective selector and the lambda that a DRT table states."""
+    rows = {row[0]: row[1] for row in read_table(path) if row[0].startswith("lambda_selec")}
+    return (
+        rows["lambda_selection_requested_method"],
+        rows["lambda_selection_effective_method"],
+        float(rows["lambda_selected"]),
+    )
+
+
+@pytest.mark.filterwarnings("ignore::pyDRTtools.grid_diagnostics.CollocationGridWarning", "ignore::RuntimeWarning")
+@pytest.mark.parametrize("name", ["example", "LIB_data"])
+def test_each_selector_gives_one_lambda_in_the_window_the_drt_table_and_the_sidecar_whatever_lambda_was_typed(
+    app, window, dialogs, tmp_path, name
+):
+    # With the inductance fitted, as a user would: type a lambda (or leave the start-up 0.001), pick a selector, run,
+    # export the DRT. An automatic selector must not hand back the typed lambda, and the window, the table and the
+    # sidecar must give the same lambda and name the same selector. On LIB_data, GCV ends on the lower end and falls
+    # back to blocked-kf-1se, whose grid holds 0.001: a lambda equal to the start-up value that the window shows as
+    # selected by blocked-kf-1se, and that typing another value does not change.
+    loaded(app, window, dialogs, EXAMPLE if name == "example" else str(MEASURED / "LIB_data.txt"))
+    ui = window.ui
+    choose(ui.induct_choice, 1)
+    selected = {}
+    for typed in ("0.001", "1e-06"):
+        for method in ("custom", "GCV", "LC"):
+            choose(ui.lambda_choice, "custom")
+            ui.reg_param_entry.setText(typed)
+            choose(ui.lambda_choice, method)
+            result = run(app, window, window.simple_run_callback)
+            path = tmp_path / f"drt_{method}_{typed}.csv"
+            metadata = _sidecar_of_export(app, window, dialogs, path)
+            requested, effective, tabled = _lambda_rows_of_table(path)
+            selection = metadata["diagnostics"]["lambda_selection"]
+            assert requested == selection["requested_method"] == result.lambda_selection.requested_method == method
+            assert effective == selection["effective_method"] == result.lambda_selection.effective_method
+            assert effective in (method, "blocked-kf-1se")
+            assert tabled == metadata["lambda"] == result.lambda_value
+            assert ui.lambda_used_entry.text().startswith(f"{tabled:.4g} ({effective}")
+            assert window._details.startswith(f"lambda = {tabled:.6g} ({effective}")
+            assert all(text in window._details for text in result.warnings)  # LIB_data warns: the details list it
+            if effective != method:  # the window says why, and the summary names the selector asked for
+                assert ui.lambda_used_entry.toolTip() == result.lambda_selection.fallback_reason != ""
+                assert f"by fallback from the requested {method}" in window._details.splitlines()[0]
+            selected[method, typed] = (tabled, effective)
+    assert not dialogs["errors"]
+    assert selected["custom", "0.001"][0] == 0.001 and selected["custom", "1e-06"][0] == 1e-06
+    for method in ("GCV", "LC"):
+        assert selected[method, "0.001"] == selected[method, "1e-06"]
+        assert selected[method, "1e-06"][0] != 1e-06
+    if name == "example":
+        assert {selected[method, "0.001"][1] for method in ("GCV", "LC")} == {"GCV", "LC"}
+        assert 0.001 not in {selected[method, "0.001"][0] for method in ("GCV", "LC")}
+
+
 def test_a_failed_bht_run_says_so_in_the_status_bar(app, window, dialogs, monkeypatch):
     loaded(app, window, dialogs)
     reason = "BHT HT estimation failed; real: RuntimeError: planned"
@@ -1594,6 +1805,28 @@ def test_a_failed_bht_run_says_so_in_the_status_bar(app, window, dialogs, monkey
     result = run(app, window, window.BHT_run_callback)
     assert result.status == "failed" and window.ui.show_EIS.isChecked()
     assert window.statusBar().currentMessage() == f"Hilbert Transform run failed: {reason}"
+
+
+@pytest.mark.filterwarnings("ignore:BHT HT estimation failed")  # listed whatever the filters show
+def test_a_hilbert_transform_run_whose_optimizer_always_fails_ends_and_leaves_the_window_usable(
+    app, window, dialogs, monkeypatch
+):
+    # The button must not keep retrying an optimizer that cannot start: the run ends failed, the window says so and
+    # takes the next run. SciPy raises this ValueError for a start vector that is not 1-D.
+    def cannot_start(fun, x0, **kwargs):
+        raise ValueError("'x0' must only have one dimension.")
+
+    loaded(app, window, dialogs)
+    optimizer = BHT.minimize
+    monkeypatch.setattr(BHT, "minimize", cannot_start)
+    window.BHT_run_callback()
+    wait(app, window, timeout=60)
+    reason = "BHT HT estimation failed; real: ValueError: 'x0' must only have one dimension."
+    assert window.result.status == "failed" and window.result.message == reason
+    assert window.statusBar().currentMessage() == f"Hilbert Transform run failed: {reason}"
+    assert window._details.splitlines()[0] == reason and not dialogs["errors"]
+    monkeypatch.setattr(BHT, "minimize", optimizer)  # the next run must work
+    assert run(app, window, window.BHT_run_callback).status == "ok"
 
 
 @pytest.mark.filterwarnings("ignore:ridge system is ill-conditioned")  # listed whatever the filters show
@@ -1611,7 +1844,7 @@ def test_run_warnings_are_listed_in_the_details(app, window, dialogs, monkeypatc
     assert "ridge system is ill-conditioned" in dialogs["shown"][-1][1]
     # The summary stays, with a pointer to the details; the example's run also has its peak-stability note.
     assert window.statusBar().currentMessage() == (
-        "Simple DRT run completed. lambda = 0.001 (custom); warnings and notes in Details."
+        f"Simple DRT run completed. {EXAMPLE_SUMMARY}; warnings and notes in Details."
     )
 
 
@@ -1627,7 +1860,7 @@ def test_a_run_with_warnings_and_no_note_keeps_its_summary_in_the_status_bar(app
     _patch_simple_executor(monkeypatch, warn_then_run_without_notes)
     result = run(app, window, window.simple_run_callback)
     status = window.statusBar().currentMessage()
-    assert result.notes == () and status == "Simple DRT run completed. lambda = 0.001 (custom); warnings in Details."
+    assert result.notes == () and status == f"Simple DRT run completed. {EXAMPLE_SUMMARY}; warnings in Details."
 
 
 @pytest.mark.filterwarnings("ignore:planned BHT warning")  # listed whatever the filters show
@@ -1726,10 +1959,16 @@ def test_the_details_list_the_notes_of_the_run(app, window, dialogs):
 
 def test_a_bayesian_run_that_cannot_sample_reports_it_and_keeps_the_map(app, window, dialogs):
     loaded(app, window, dialogs, str(ROOT / "tutorial" / "data" / "1ZARC_exact.csv"))
-    # A tiny lambda on noise-free data, as the blocked-kf-1se fallback selects there: every trajectory is stuck.
+    # A tiny lambda on noise-free data, as the blocked-kf-1se fallback selects there: the chains hardly move. The
+    # mixing check stops a chain of which more than 50 of the first 100 trajectories reach the reflection cap. Here
+    # a chain has 42 to 74 of them (240 seeds on Windows, mean 58), and in 5 of the 240 seeds neither chain has more
+    # than 50: that run completes and the dialog never opens, so the seed is fixed. Seed 1 has 59 and 60, on Windows
+    # and on Linux. That is a measurement on those two platforms, not a margin: the count of one seed differs by up
+    # to 5 between them, and on a platform with other last bits seed 1 is a new draw.
     choose(window.ui.lambda_choice, "custom")
     window.ui.reg_param_entry.setText("1e-12")
     window.ui.bayesian_chains_entry.setText("2")
+    window.ui.bayesian_seed_entry.setText("1")
     run(app, window, window.bayesian_run_callback)
     assert len(dialogs["errors"]) == 1 and "cv_type='custom'" in dialogs["errors"][0][1]
     assert isinstance(window.result, SimpleResult)
@@ -2026,6 +2265,75 @@ def test_an_export_name_with_a_dot_gets_the_suffix_of_the_selected_filter(app, w
     assert len(list(tmp_path.iterdir())) == 8  # each with its sidecar, and nothing else
 
 
+@pytest.mark.filterwarnings("ignore:The 8 highest frequencies have Z''")  # data_1 without L: in the details
+@pytest.mark.parametrize("method", ["simple", "bht"])
+def test_cancelling_an_export_after_a_run_keeps_the_result_and_writes_no_file(
+    app, window, dialogs, tmp_path, monkeypatch, method
+):
+    # Run, then Export DRT, Export EIS and Export figure, each cancelled: the file dialog returns an empty name.
+    # Nothing may be written, in the working folder either, and the result must stay for the next export.
+    working = tmp_path / "working"
+    working.mkdir()
+    monkeypatch.chdir(working)
+    loaded(app, window, dialogs, str(MEASURED / "data_1.csv"))
+    result = run(app, window, window.simple_run_callback if method == "simple" else window.BHT_run_callback)
+    status = window.statusBar().currentMessage()
+    dialogs["save"] = ["", "", ""]
+    window.export_DRT()
+    window.export_EIS()
+    window.export_fig()
+    app.processEvents()
+    assert dialogs["save"] == [] and not dialogs["errors"] and not dialogs["warnings"]  # each asked once, no message
+    assert window.result is result and window.statusBar().currentMessage() == status
+    assert list(tmp_path.rglob("*")) == [working]
+    dialogs["save"] = [str(tmp_path / "eis.csv")]
+    window.export_EIS()
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["eis.csv", "eis.csv.metadata.json", "working"]
+    assert json.loads((tmp_path / "eis.csv.metadata.json").read_text(encoding="utf-8"))["method"] == result.method
+
+
+@pytest.mark.filterwarnings("ignore:The 8 highest frequencies have Z''")  # data_1 without L: in the details
+def test_an_export_before_a_run_or_to_a_place_that_cannot_be_written_says_so_and_the_window_goes_on(
+    app, window, dialogs, tmp_path
+):
+    # Export EIS and Export DRT before any import, then after an import but before a run: a message, no file dialog.
+    window.export_EIS()
+    window.export_DRT()
+    loaded(app, window, dialogs, str(MEASURED / "data_1.csv"))
+    window.export_EIS()
+    window.export_DRT()
+    assert dialogs["warnings"] == [
+        ("Export warning", f"{first} a calculation before exporting {kind} results.")
+        for first in ("Import data first, then run", "Run")
+        for kind in ("EIS", "DRT")
+    ]
+    assert not dialogs["errors"] and window.result is None and not list(tmp_path.iterdir())
+
+    # After a run, destinations that cannot be written: a folder that does not exist, a name taken by a folder
+    # and, on Windows, a name with a character that Windows refuses.
+    result = run(app, window, window.simple_run_callback)
+    taken = tmp_path / "taken.csv"
+    taken.mkdir()
+    places = [tmp_path / "missing" / "drt.csv", taken] + ([tmp_path / "a|b.csv"] if sys.platform == "win32" else [])
+    for place in places:
+        dialogs["save"] = [str(place), str(place)]
+        window.export_DRT()
+        window.export_EIS()
+    assert [title for title, _ in dialogs["errors"]] == ["Export Error"] * 2 * len(places)
+    assert all(str(place) in text for (_, text), place in zip(dialogs["errors"], np.repeat(places, 2)))
+    assert list(tmp_path.rglob("*")) == [taken]
+
+    # The window goes on: the result is kept, every data action is enabled, a new export and a new run work.
+    assert window.result is result and window._worker is None
+    assert all(getattr(window.ui, name).isEnabled() for name in GUI.DATA_DEPENDENT_WIDGETS)
+    dialogs["errors"].clear()
+    dialogs["save"] = [str(tmp_path / "drt.csv"), str(tmp_path / "eis.csv")]
+    window.export_DRT()
+    window.export_EIS()
+    assert (tmp_path / "drt.csv").exists() and (tmp_path / "eis.csv").exists()
+    assert run(app, window, window.simple_run_callback) is not result and not dialogs["errors"]
+
+
 def test_exports_after_discarding_inductive_data_record_the_points_dropped_and_kept(app, window, dialogs, tmp_path):
     # The sidecar records the points that 'Discard Inductive Data' dropped and kept.
     freq = np.logspace(5, -1, 30)
@@ -2122,8 +2430,42 @@ def test_envelope_review_names_the_scan_end_and_a_wrong_supplied_noise(app, wind
     _title, text, notes = dialogs["shown"][-1]
     assert text.startswith("Proposed λ:")
     assert ("Every scanned λ down to the smallest one (1e-08) passed" in notes) is warned
-    assert ("A run without σ_n estimates the noise at" in notes) is warned
-    assert ("The supplied noise is probably too small." in notes) is warned
+    assert ("A run without σ_n has a residual scale (noise plus model misfit) of" in notes) is warned
+    assert ("The supplied noise is probably too small, or the model does not fit the spectrum" in notes) is warned
+
+
+def _sharp_rc_file(tmp_path):
+    """An ideal RC (0.3 Ω + 1 Ω with tau = 0.1 s, 41 frequencies) with 0.001 Ω of noise (seed 449), in Ω."""
+    freq = np.logspace(4, -2, 41)
+    rng = np.random.default_rng(449)
+    noise = 0.001 * (rng.normal(size=freq.size) + 1j * rng.normal(size=freq.size))
+    z = 0.3 + 1 / (1 + 1j * 2 * np.pi * freq * 0.1) + noise
+    path = tmp_path / "sharp_rc.csv"
+    header = "freq (Hz),Zreal (Ohm),Zimag (Ohm)"
+    np.savetxt(path, np.column_stack((freq, z.real, z.imag)), delimiter=",", header=header, comments="", fmt="%.17g")
+    return str(path)
+
+
+def test_the_envelope_review_calls_its_number_a_residual_scale_of_noise_plus_misfit(app, window, dialogs, tmp_path):
+    """N1. On a sharp RC with 0.001 Ω of noise the number is 0.00638 Ω, as large as on the noise-free spectrum: it
+    measures the misfit of the model as well as the noise. The dialog says so, and a ratio far above 1 may be either."""
+    loaded(app, window, dialogs, _sharp_rc_file(tmp_path))
+    window.envelope_suggest_callback()  # without a known σ_n the band uses the residual scale itself
+    wait(app, window)
+    app.processEvents()
+    text = dialogs["shown"][-1][1]
+    assert "Noise: residual scale of the ridge fit (noise plus model misfit)" in text
+
+    window.ui.sigma_n_externally_justified.setChecked(True)
+    window.ui.sigma_n_entry.setText("0.001")  # the noise injected
+    window.envelope_suggest_callback()
+    wait(app, window)
+    app.processEvents()
+    notes = dialogs["shown"][-1][2].split("\n\n")
+    [scale] = [note for note in notes if note.startswith("A run without σ_n")]
+    assert scale.startswith("A run without σ_n has a residual scale (noise plus model misfit) of 0.00638 Ohm, 6.4× ")
+    assert "on a sharp spectrum a ratio far above 1 indicates model misfit" in scale
+    assert "estimates the noise" not in dialogs["shown"][-1][2]
 
 
 def test_about_dialog_names_the_version_authors_licence_and_links(window, dialogs):
@@ -2152,6 +2494,19 @@ def test_windows_app_entry_point_self_test_passes(app, tmp_path):
     result = subprocess.run([sys.executable, str(script), "--self-test", str(log)], env=env, timeout=600)
     assert log.read_text(encoding="utf-8") == "ok\n"
     assert result.returncode == 0
+
+
+def test_the_self_test_fails_when_the_chains_of_its_bayesian_run_do_not_run_in_parallel(app, tmp_path, monkeypatch):
+    # A frozen build whose worker processes cannot start falls back to sequential chains with the same draws; the
+    # self-test must report that, not pass (N12).
+    error = refuse_worker_processes(monkeypatch)
+    spec = importlib.util.spec_from_file_location("app_entry", ROOT / "packaging" / "windows" / "pyDRTtools_app.py")
+    entry = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(entry)
+    log = tmp_path / "self-test.log"
+    assert entry.self_test(str(log)) == 1
+    text = log.read_text(encoding="utf-8")
+    assert "the chains did not run in parallel processes" in text and error in text
 
 
 @pytest.mark.gui
@@ -2188,6 +2543,28 @@ def test_about_details_are_as_wide_as_their_longest_line(app, window, monkeypatc
     monkeypatch.setattr(QMessageBox, "exec_", exec_)
     window._show_about()
     assert seen["viewport"] >= seen["need"] and not seen["scrolls"]
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS only: the bold, narrow main text of a message box")
+def test_run_details_on_macos_are_plain_text_across_a_wide_box(app, window, dialogs, monkeypatch, tmp_path):
+    # macOS draws the main text of a message box bold, in a column about 290 points wide: the summary of a run was
+    # all bold and wrapped every few words. The text itself is the same on every platform.
+    loaded(app, window, dialogs, subset_file(tmp_path))
+    run(app, window, window.simple_run_callback)
+    seen = {}
+
+    def exec_(box):
+        box.show()
+        app.processEvents()
+        label = box.findChild(QtWidgets.QLabel, "qt_msgbox_label")
+        seen.update(text=box.text(), bold=QtGui.QFontInfo(label.font()).bold(), width=label.width())
+        box.close()
+        return QMessageBox.Close
+
+    monkeypatch.setattr(QMessageBox, "exec_", exec_)
+    window.show_details()
+    assert seen["text"] == window._details
+    assert not seen["bold"] and seen["width"] >= 480
 
 
 def test_uncaught_exceptions_are_reported_in_the_window(app, dialogs, monkeypatch):
@@ -2307,6 +2684,62 @@ def test_known_sigma_field_has_a_row_of_its_own(window):
     form = window.ui.settings_box.layout()
     for name in ("sigma_n_label", "sigma_n_controls"):
         assert form.getWidgetPosition(getattr(window.ui, name))[1] == QtWidgets.QFormLayout.SpanningRole
+
+
+def test_the_unit_of_the_loaded_spectrum_reaches_the_axes_the_figure_metadata_and_the_envelope_review(
+    app, window, dialogs, tmp_path
+):
+    """The audit's spectrum (Appendix C, F02 and F03) imported into one window in turn in Ohm cm², Ohm and mOhm cm²
+    (the same numbers after the conversion): a unit left from the import before would show."""
+    freq = np.logspace(4, -2, 41)
+    rng = np.random.default_rng(449)
+    noise = 0.001 * (rng.normal(size=freq.size) + 1j * rng.normal(size=freq.size))
+    z = 0.3 + 1 / (1 + 1j * 2 * np.pi * freq * 0.1) + noise
+    imports = [("Ohm cm2", 1.0, "Ω cm²"), ("Ohm", 1.0, "Ω"), ("mOhm cm2", 1e3, "Ω cm²")]
+    estimates = []
+    for number, (written, factor, unit) in enumerate(imports):
+        path = tmp_path / f"spectrum_{number}.csv"
+        header = f"freq (Hz),Zreal ({written}),Zimag ({written})"
+        rows = np.column_stack((freq, factor * z.real, factor * z.imag))
+        np.savetxt(path, rows, delimiter=",", header=header, comments="", fmt="%.17g")
+        loaded(app, window, dialogs, str(path))
+        ax = window._canvas.axes
+        assert ax.get_xlabel().endswith(f"/ {unit}") and ax.get_ylabel().endswith(f"/ {unit}")
+
+        # Before a run the figure shows data only ("none"), in the unit of the spectrum.
+        dialogs["filter"] = "PNG (*.png)"
+        dialogs["save"] = [str(tmp_path / f"raw_{number}.png")]
+        window.export_fig()
+        assert _figure_units(tmp_path / f"raw_{number}.png") == [("none", unit)] * 2
+        choose(window.ui.lambda_choice, "custom")
+        assert run(app, window, window.simple_run_callback).impedance_unit == unit
+        dialogs["save"] = [str(tmp_path / f"fit_{number}.png")]
+        window.export_fig()
+        assert _figure_units(tmp_path / f"fit_{number}.png") == [("simple", unit)] * 2
+
+        window.ui.sigma_n_externally_justified.setChecked(True)
+        window.ui.sigma_n_entry.setText("0.00001")
+        window.envelope_suggest_callback()
+        wait(app, window)
+        app.processEvents()
+        [estimate] = [note for note in dialogs["shown"][-1][2].split("\n\n") if note.startswith("A run without σ_n")]
+        named = unit.replace("Ω", "Ohm")  # as the Known σ_n field names it
+        assert window.ui.sigma_n_label.text() == f"Known σ_n / {named}"
+        assert estimate.startswith(
+            f"A run without σ_n has a residual scale (noise plus model misfit) of 0.00638 {named}, 6.4e+02× the supplied"
+        )
+        estimates.append(estimate.replace(f" {named},", ","))
+    assert len(set(estimates)) == 1  # the numbers are those of the same spectrum each time
+    assert not dialogs["errors"]
+
+
+def _figure_units(path):
+    """The method and impedance_unit embedded in an exported PNG and those of its sidecar, read from disk."""
+    from PIL import Image
+
+    embedded = json.loads(Image.open(path).text["pyDRTtools.ExportMetadata"])
+    sidecar = json.loads(path.with_name(path.name + ".metadata.json").read_text(encoding="utf-8"))
+    return [(metadata["method"], metadata["impedance_unit"]) for metadata in (embedded, sidecar)]
 
 
 def test_known_sigma_label_follows_the_unit_the_value_is_read_in(app, window, dialogs, tmp_path):
@@ -2670,11 +3103,12 @@ def test_a_grid_comparison_warning_is_in_the_details_and_offers_to_extend_the_gr
         f"{comparison.fast_peak_tau:.3g} s to {comparison.refit_peak_tau:.3g} s "
         f"({comparison.peak_shift_decades:.2f} decades)."
     ) in details
-    # The first-node peak vanishes at 10 lambda.
+    # The first-node peak vanishes at 10 lambda: the line below the summary says so.
     [tau] = result.lambda_sensitivity["unstable_peaks"]
-    assert f"Unstable peak at {tau:.3g} s: {tau:.3g} s at λ/10, absent at 10λ." in details
+    assert details[1].startswith("Peak sensitivity: ") and details[1].endswith(f": {tau:.3g} s ({tau:.3g} s, absent).")
     # No end is flagged, and the lambda asked for is the one used.
-    assert not [line for line in details if line.startswith(("Grid ends:", "λ requested"))]
+    assert details[0].startswith("lambda = 0.001 (custom). ") and not [line for line in details if "fallback" in line]
+    assert not [line for line in details if line.startswith("Grid ends:")]
     button = ui.extend_grid_button
     assert button.isVisible() and button.toolTip().startswith("A refit on a longer τ grid moves resistance past")
     assert "0.8; 0 decades" in button.toolTip()
@@ -2706,10 +3140,112 @@ def test_the_details_name_a_flagged_end_level_and_a_lambda_that_a_fallback_repla
         f"Grid ends: the DRT at the fastest collocation time is {100 * fast:.1f} % of its largest coefficient, "
         f"at the slowest {100 * slow:.1f} %."
     )
-    assert lines[1].startswith("Grid comparison (warning): ") and not [line for line in lines if "λ requested" in line]
-    # The record of a fallback, as mGCV on the boundary of its interval leaves it.
+    assert lines[1].startswith("Grid comparison (warning): ") and len(lines) == 2
+    assert GUI._summary(result).startswith("lambda = 0.001 (custom). Series terms: ")
+    # The record of a fallback, as mGCV on the boundary of its interval leaves it: the summary line says so.
     selection = dataclasses.replace(
         result.lambda_selection, requested_method="mGCV", requested_lambda=1e-9, effective_method="blocked-kf-1se"
     )
-    replaced = GUI._grid_lines(dataclasses.replace(result, lambda_selection=selection))
-    assert replaced[-1] == "λ requested (mGCV): 1e-09; λ used (blocked-kf-1se): 0.001."
+    replaced = dataclasses.replace(result, lambda_selection=selection)
+    assert GUI._summary(replaced).startswith(
+        "lambda = 0.001 (blocked-kf-1se, by fallback from the requested mGCV, which selected 1e-09). Series terms: "
+    )
+    assert GUI._selection_lines(replaced) == [grid_diagnostics.lambda_sensitivity_summary(result.lambda_sensitivity)]
+
+
+def _inductive_zarc_file(tmp_path):
+    """A ZARC with 20 uH in series, 26 of its 65 points inductive, as a CSV file."""
+    freq = np.logspace(6.0, -2.0, 65)
+    z = 0.8 + 3.0 / (1.0 + (2j * np.pi * freq * 0.02) ** 0.8) + 2j * np.pi * freq * 20e-6
+    path = tmp_path / "zarc_20uH.csv"
+    np.savetxt(path, np.column_stack((freq, z.real, z.imag)), delimiter=",", header="freq,Zreal,Zimag", comments="")
+    return str(path)
+
+
+def _sidecar_of_export(app, window, dialogs, path):
+    dialogs["save"] = [str(path)]
+    # A BHT result has no DRT: its scores and series terms go with the EIS export.
+    (window.export_EIS if window.result.method == "bht_consistency" else window.export_DRT)()
+    app.processEvents()
+    return json.loads((path.parent / f"{path.name}.metadata.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("lambda_method", ["custom", "mGCV"])
+def test_the_summary_and_details_show_the_series_terms_of_each_inductance_choice(
+    app, window, dialogs, tmp_path, lambda_method
+):
+    # The GUI starts without inductance: on a spectrum with an inductive tail its summary must say so, with the
+    # fitted L, R_inf, lambda and the relative residual, and each value as the exported sidecar records it.
+    loaded(app, window, dialogs, _inductive_zarc_file(tmp_path))
+    ui = window.ui
+    assert ui.induct_choice.currentData() == GUI.GUI_DEFAULT_INDUCT_USED == 0
+    choose(ui.lambda_choice, lambda_method)
+    series = {}
+    for induct_used in (0, 1, 2):
+        choose(ui.induct_choice, induct_used)
+        result = run(app, window, window.simple_run_callback)
+        status, details = window.statusBar().currentMessage(), window._details
+        metadata = _sidecar_of_export(app, window, dialogs, tmp_path / f"drt_{lambda_method}_{induct_used}.csv")
+        diagnostics = metadata["diagnostics"]
+        assert metadata["run_options"]["induct_used"] == induct_used
+        assert diagnostics["inductance_mode"] == ("excluded", "fitted", "discarded")[induct_used]
+        assert diagnostics["discarded_inductive_points"] == (0, 0, 26)[induct_used]
+        mode = {
+            0: "L not fitted (Fitting w/o Inductance)",
+            1: f"L = {metadata['inductance']:.7g} H (Fitting with Inductance)",
+            2: "L not fitted, 26 inductive points discarded (Discard Inductive Data)",
+        }[induct_used]
+        line = (
+            f"Series terms: {mode}, R_inf = {metadata['resistance']:.7g} Ohm. "
+            f"Relative residual {100 * diagnostics['relative_residual']:.3g} %."
+        )
+        assert f"lambda = {metadata['lambda']:.6g} ({lambda_method}" in details.splitlines()[0]
+        assert line in details.splitlines()[0] and line.rstrip(".") in status
+        assert ui.lambda_used_entry.text().startswith(f"{metadata['lambda']:.4g} ")
+        assert ui.r_inf_entry.text() == f"{metadata['resistance']:.7g}"
+        tail = [text for text in result.warnings if "inductive tail" in text]
+        assert len(tail) == (induct_used == 0) and all(f"Warning: {text}" in details for text in tail)
+        series[induct_used] = (metadata["inductance"], diagnostics["relative_residual"])
+    assert series[0][0] == series[2][0] == 0.0 and series[1][0] == pytest.approx(20e-6, rel=1e-4)
+    assert series[0][1] > 0.99 > 0.01 > series[1][1]
+    window.show_details()
+    assert dialogs["shown"][-1][1] == window._details
+
+
+def test_the_details_show_the_bound_warning_of_a_tail_that_breaks_the_ordering_rule(app, window, dialogs, tmp_path):
+    # Regression (2.5.4, U1): the reference example, on which the run rule of 2.5.3 is silent, warns in the GUI's
+    # default "Fitting w/o Inductance"; the run still ends "ok".
+    freq = np.logspace(6.0, -2.0, 65)
+    freq[1] = 0.9999 * freq[0]
+    z = 0.8 + 3.0 / (1.0 + (2j * np.pi * freq * 0.02) ** 0.8) + 2j * np.pi * freq * 20e-6
+    z_imag = z.imag.copy()
+    z_imag[1] *= 1.0002
+    path = tmp_path / "perturbed_20uH.csv"
+    np.savetxt(path, np.column_stack((freq, z.real, z_imag)), delimiter=",", header="freq,Zreal,Zimag", comments="")
+    loaded(app, window, dialogs, str(path))
+    ui = window.ui
+    assert ui.induct_choice.currentData() == GUI.GUI_DEFAULT_INDUCT_USED == 0
+    choose(ui.lambda_choice, "custom")
+    result = run(app, window, window.simple_run_callback)
+    assert result.status == "ok"
+    [message] = [text for text in result.warnings if "inductive tail" in text]
+    assert "lower bound on its relative residual" in message
+    assert f"Warning: {message}" in window._details
+
+
+def test_the_details_of_a_hilbert_transform_run_show_its_fitted_series_terms(app, window, dialogs, tmp_path):
+    loaded(app, window, dialogs, _inductive_zarc_file(tmp_path))
+    ui = window.ui
+    for induct_used, dropped in ((0, ""), (2, "; 26 inductive points discarded")):
+        choose(ui.induct_choice, induct_used)
+        result = run(app, window, window.BHT_run_callback)
+        metadata = _sidecar_of_export(app, window, dialogs, tmp_path / f"bht_{induct_used}.csv")
+        diagnostics = metadata["diagnostics"]
+        assert diagnostics["inductance_mode"] == "fitted" and result.warnings == ()
+        line = (
+            f"Series terms of the BHT fit: L_0 = {diagnostics['inductance']:.7g} H (always fitted{dropped}), "
+            f"R_inf = {diagnostics['resistance']:.7g} Ohm."
+        )
+        assert window._details.splitlines()[0] == f"BHT/KK consistency scores completed. {line}"
+        assert ui.r_inf_entry.text() == f"{diagnostics['resistance']:.7g}"
+    assert not dialogs["errors"]

@@ -1,6 +1,6 @@
 ; Inno Setup 6 script of the per-user Windows installer (no administrator rights needed).
 ; build.bat passes the version and the build folder:
-;   ISCC /DMyAppVersion=2.5.1 /DBuildDir=<checkout>\build\windows pyDRTtools.iss
+;   ISCC /DMyAppVersion=2.5.6 /DBuildDir=<checkout>\build\windows pyDRTtools.iss
 ; Relative paths are relative to this file.
 
 #ifndef MyAppVersion

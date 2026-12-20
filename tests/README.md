@@ -19,7 +19,12 @@ Every test checks behaviour: numbers, user-visible outputs, or raised errors.
   the speed of one machine. A timed call is compared with a reference timed
   in the same loop (shortest of three timings each), such as the same run on
   the default grid or at a fixed λ; the comment next to the limit names the
-  slow path and how slow it is.
+  slow path and how slow it is. Such a ratio needs a machine that is not
+  overloaded: run at most two heavy suites at a time. With two running, the
+  ratios of `tests/test_ridge.py` stayed as on an idle machine (at most 3.6
+  against a limit of 10, and 1.84 against 2.5, over 30 measurements each on
+  Windows and Linux); on a machine running five suites at full load one of them
+  reached 14.9.
 
 ## Layout
 
@@ -34,9 +39,20 @@ Every test checks behaviour: numbers, user-visible outputs, or raised errors.
 | `test_gibbs.py` | `gibbs.py`, the coordinate Gibbs reference sampler of `test_legacy_equivalence.py` |
 | `test_bht.py`, `test_peaks.py`, `test_pretreatment.py` | BHT, peak analysis, pretreatment |
 | `test_api.py`, `test_input_validation.py`, `test_batch_cli.py`, `test_progress_cancel.py` | public API, input checks, exports/batch/CLI, progress |
+| `test_grid_limit.py` | the node limit of collocation grids (`MAX_COLLOCATION_NODES`): the count without a grid, every requested run refused before its assemblers (test doubles that fail when reached), 2000 nodes admitted and 2001 refused for each kind of grid, the grid comparison skipped with a note |
 | `test_gui.py`, `test_properties.py`, `test_import.py` | GUI and plots, Hypothesis invariants, headless import |
 | `test_tutorial.py` | the code cells of the tutorial notebook, parsed and partly run without the notebook: the quarters its progress callback prints, the selectors of its λ comparison, its opt-in figure writing, its peak table (`scripts/doc_examples.py` runs the whole notebook) |
 | `test_windows.py` | exports over a table or sidecar another program holds open (runs on Windows only) |
+| `test_benchmark_spectra.py` | whole methods through the public API on three benchmark spectra (a noise-free two-RC spectrum, `zarc_data.txt`, `LIB_data.txt`): the grid, the Bayesian band, the BHT prior, the λ selection with and without the lower-end fallback, the inductive discard |
+| `test_tau_extension.py` | collocation grids extended past the measured frequency window (`tau_extension`) |
+| `test_orthant_rejection.py` | the orthant rejection sampler: analytic truncated-Gaussian moments, seeding, the pilot of `sampler="auto"` and the HMC fallback |
+| `test_io.py`, `test_zplot_import.py` | the row order of imported files, the names of the exported tables and the refusal of reimported ones; ZPlot `.z` files |
+| `test_plotting.py` | the axes conventions of the DRT views |
+| `test_repository.py` | the checkout itself: no tracked file carries the executable bit; the documentation builds without Python's UTF-8 mode (slow) |
+
+`inductive_bound.py` is not a test file: it holds the simulated spectra on which the 4 % threshold of the warning
+for positive `Z''` values was chosen and is tested (`test_pretreatment.py`), and prints the table of every cell
+when run as a script.
 
 The default collocation grid is `tau_mode="1/(2pi f)"` with `tau_extension=(0, 0.8)`. A test whose
 numbers, shapes or warnings belong to the legacy grid `1/f` passes `pyDRTtools.options.LEGACY_GRID` (or the equal
@@ -71,6 +87,35 @@ the line that called it, so the filters match the module of the test file, not
 `pyDRTtools`. Expect one warning with `pytest.warns(..., match=...)` and
 several distinct ones of one call with `conftest.expected_warnings`, which also
 fails on a warning that matches none of its patterns. `test_gui.py` is exempt.
+
+## Worker processes
+
+`parallel=True` samples the chains in worker processes, started with the fork
+server on Linux and macOS and with spawn on Windows. Some hosts refuse them:
+a sandbox that forbids the fork server's `AF_UNIX` socket, as on the host of
+the 2.5.1 audit, or one that denies process creation. The sampler then runs
+the chains one after the other, with the same draws, and warns. The tests
+cover both paths:
+
+- the session fixture `worker_startup_error` starts one worker process the way
+  the sampler does and returns the error, or None. A test that needs real
+  workers requests `worker_processes` and is skipped on such a host, with the
+  error in the skip reason. `test_parallel_chains_give_the_sequential_draws`
+  fails if a chain ran in the test's own process, and
+  `test_parallel_cancellation_does_not_wait_for_a_chain_to_finish` fails if
+  the workers did not start, or are still running after the cancellation;
+- `conftest.refuse_worker_processes` simulates the refusal where a restricted
+  host raises it (the fork server's `AF_UNIX` socket, or `CreateProcess` on
+  Windows), and the fallback tests check the warning and the serial draws
+  under it.
+
+A skip therefore means the host, not the sampler, could not start the
+workers: the parallel path is verified only where these tests ran. To run
+the suite as on a host that refuses the workers:
+
+```bash
+python -m pytest --refuse-worker-processes
+```
 
 ## Other interpreters
 

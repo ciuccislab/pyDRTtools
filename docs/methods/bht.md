@@ -6,8 +6,10 @@ part from the other through the Hilbert transform, and scores how well the
 two agree. Every score lies between 0 and 1 and is higher for data that obey
 the Kramers-Kronig relations, but consistent data do not score 1: the bundled
 example, a consistent spectrum with noise, gives `s_mu` 0.999 and 0.998,
-`s_JSD` 0.73 and 0.76 and `s_HD` 0.55 and 0.61, and a drift of 2 Ω added to
-its real part lowers `s_HD` and `s_JSD` below 0.06. The scores are relative:
+`s_JSD` 0.84 and 0.78 and `s_HD` 0.65 and 0.63, and a drift growing linearly
+to 2 Ω over the sweep, added to its real part, lowers `s_HD` and `s_JSD`
+below 0.06 (a constant 2 Ω offset goes into R_inf and leaves the scores
+unchanged). The scores are relative:
 compare them between spectra. BHT does not estimate a DRT: use a Simple or
 Bayesian run for that.
 
@@ -172,19 +174,40 @@ only: the negative log marginal likelihood keeps falling, flat to about
 1e-6, as σ_λ grows and the derivative prior fades, and the starts stall at
 different points of that plateau. Each part therefore fits σ_n and σ_β again
 from the best start with σ_λ at the upper end of the search,
-`log(σ_λ/s) = c + 6 ln(10)`. If that fit is not worse than the best start, it
-is the result and `optimizer_diagnostics[part]["sigma_lambda_at_limit"]` is
-True: σ_λ at the limit means that the data do not bound it, and the identity
-prior σ_β alone regularizes. Otherwise the best start stays and the entry is
-False. `optimizer_diagnostics[part]["objective"]` is the NMLL of the fit
-returned. The example spectrum keeps an interior σ_λ; `data_1.csv` and
-`LIB_data.txt` put it at the limit in both parts. The log determinants come
-from equilibrated Cholesky factors, so prior and data terms many decades
-apart do not lose precision. Nothing is random, so a run gives the same
-scores every time on the same machine. Where the likelihood has several
-interior optima, a different BLAS library may still reach a different one,
-and changing the impedance in its last digit or the number of BLAS threads
-can then move `s_HD` and `s_JSD`.
+`log(σ_λ/s) = c + 6 ln(10)`. If that fit does not converge, it is repeated
+from all five starts and the lowest valid NMLL is kept.
+`optimizer_diagnostics[part]["sigma_lambda_limit_status"]` records the
+outcome:
+
+- `"at_limit"`: the fit with σ_λ at the limit is not worse than the best
+  start and is the result. The data do not bound σ_λ, and the identity prior
+  σ_β alone regularizes;
+- `"interior"`: that fit converged and is worse, so the data bound σ_λ and
+  the best start stays;
+- `"undetermined"`: that fit did not converge from any start. The best start
+  stays and the run issues a `RuntimeWarning` that names the part.
+
+`optimizer_diagnostics[part]["sigma_lambda_at_limit"]` is True when the fit
+returned has σ_λ at the limit, that is for `"at_limit"` only.
+`optimizer_diagnostics[part]["objective"]` is the NMLL of the fit returned,
+and the metadata that `pyDRTtools.io.export_metadata` writes carry the status
+of both parts under
+`sigma_lambda_limit_status`, keyed `"real"` and `"imag"`. The example spectrum keeps an interior σ_λ; `data_1.csv` and
+`LIB_data.txt` put it at the limit in both parts. The marginal likelihood is
+evaluated in the eigenvectors of the penalty matrix, where the prior
+precision is diagonal: 1/σ_β² + m/σ_λ² for an eigenvalue m, and exactly
+1/σ_β² on the null space of the penalty (eigenvalues up to n ε times the
+largest, n the number of coefficients, count as zero), however many decades
+σ_λ lies below σ_β. The one log determinant left, of a matrix with
+eigenvalues of at least 1, comes from an equilibrated Cholesky factor. The
+null space of the penalty is exact, but the Gram matrix AᵀA of the data
+term can still lose digits where σ_β exceeds σ_n by so many decades that
+(σ_β/σ_n)² ‖A‖² nears 1/ε, a region whose evidence lies far above any fit
+of the bundled spectra. Nothing is random, so a run gives the same scores
+every time on the same machine. Where
+the likelihood has several interior optima, a different BLAS library may
+still reach a different one, and changing the impedance in its last digit or
+the number of BLAS threads can then move `s_HD` and `s_JSD`.
 
 ## Noise floor
 

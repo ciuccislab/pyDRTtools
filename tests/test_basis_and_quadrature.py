@@ -751,7 +751,7 @@ def test_the_returned_drt_of_a_narrow_basis_does_not_depend_on_the_output_densit
         induct_used=0,
         output_tau_density=density,
     )
-    assert np.trapezoid(result.gamma, np.log(result.out_tau)) == pytest.approx(50.08, rel=2e-3)
+    assert integrate.trapezoid(result.gamma, np.log(result.out_tau)) == pytest.approx(50.08, rel=2e-3)
     spacing = np.diff(np.log(result.out_tau)).max()
     fwhm = spectrum._rbf_fwhm("Gaussian") / result.epsilon
     assert spacing <= fwhm / spectrum.MIN_POINTS_PER_FWHM * (1 + 1e-9)

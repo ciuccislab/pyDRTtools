@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 
+from .options import data_parts
 from .validation import readonly
 
 if TYPE_CHECKING:
@@ -37,7 +38,8 @@ WINDOW_FRACTION_KEYS = tuple(
     for side in ("fast", "slow")
 )
 
-# The columns of PeakAnalysisResult.peak_table, named as in the peak table of DRTtools, plus the peak area.
+# The columns of PeakAnalysisResult.peak_table, named as in the peak table of DRTtools, plus the peak area and the
+# origin of the seed of each peak.
 PEAK_TABLE_COLUMNS = (
     "peak_number",
     "peak_height_ohm",
@@ -46,7 +48,12 @@ PEAK_TABLE_COLUMNS = (
     "tau_peak_s",
     "characteristic_frequency_peak_hz",
     "peak_area_ohm",
+    "seed_origin",
 )
+# The seed_origin of a peak: a maximum of the ridge DRT that passed the detection thresholds, or the residual that
+# the earlier components left.
+SEED_ON_DRT_MAXIMUM = "drt_maximum"
+SEED_ON_RESIDUAL = "residual"
 
 
 def normalize_method(name) -> str:
@@ -203,6 +210,15 @@ class SimpleResult(_Result):
         Regularization parameter used.
     lambda_selection : LambdaSelection
         Selector, scanned grid and scores, and boundary flag.
+    discarded_inductive_points : int
+        Points dropped at the high-frequency end by ``induct_used=2``
+        (:func:`pyDRTtools.pretreatment.discard_high_freq_inductive`); 0
+        otherwise.
+    relative_residual : float
+        ``||fit - data|| / ||data||`` over the parts that
+        ``options.data_used`` fits and the points in ``frequency``: the
+        relative impedance residual. It is shown, never judged: noise sets
+        its floor, and a small one does not validate a model.
     x : numpy.ndarray
         DRT coefficients without the series R/L entries.
     x_map : numpy.ndarray
@@ -221,7 +237,9 @@ class SimpleResult(_Result):
     b_re, b_im : numpy.ndarray
         Real and imaginary data.
     noise_diagnostics : mapping
-        Noise model (branch weights, sigma and its source).
+        Noise model (branch weights, sigma and its source). A sigma whose
+        source is ``"estimated"`` is a residual scale (noise plus model
+        misfit), not a pure noise estimate.
     edge_peak : bool
         Whether ``gamma`` has a peak within two basis FWHM, at most a
         quarter of the grid span, of the first or last collocation time, or
@@ -318,6 +336,27 @@ class SimpleResult(_Result):
         """This result: a Simple run is its own ridge result."""
         return self
 
+    @property
+    def relative_residual(self) -> float:
+        """``||fit - data|| / ||data||`` over the fitted parts (see the class docstring)."""
+        residual = np.concatenate(data_parts(self.options.data_used, self.residual_real, self.residual_imag))
+        scale = np.linalg.norm(np.concatenate(data_parts(self.options.data_used, self.b_re, self.b_im)))
+        return float(np.linalg.norm(residual) / scale) if scale > 0.0 else float("nan")
+
+    def lambda_summary(self) -> str:
+        """Return which rule selected lambda and how the DRT peaks change between lambda/10, lambda and 10 lambda.
+
+        The first sentence is :meth:`~pyDRTtools.lambda_selection.LambdaSelection.describe`: lambda and the
+        method that selected it and, after a lower-end fallback, that the requested method fell back, with both
+        names and the fallback reason. The second is
+        :func:`~pyDRTtools.grid_diagnostics.lambda_sensitivity_summary` of ``lambda_sensitivity``: the number
+        of peaks at each of the three lambdas and the unstable peaks. The batch command line prints it for every
+        item; a Bayesian or peak result gives it as ``result.ridge.lambda_summary()``.
+        """
+        from .grid_diagnostics import lambda_sensitivity_summary  # grid_diagnostics imports this module
+
+        return f"{self.lambda_selection.describe()} {lambda_sensitivity_summary(self.lambda_sensitivity)}"
+
     def window_fractions(self) -> dict[str, float]:
         """``extrapolated_fraction`` and ``extension_fraction`` by side, keyed with their windows ``1/(2πf)`` and ``1/f``.
 
@@ -360,6 +399,7 @@ class SimpleResult(_Result):
     lambda_sensitivity: dict | None = None
     grid_sensitivity: GridSensitivity | None = None
     notes: tuple[str, ...] = ()
+    discarded_inductive_points: int = 0
 
 
 @dataclass(frozen=True, kw_only=True, eq=False)
@@ -391,9 +431,17 @@ class BayesianResult(_Result):
         ``draws_per_chain`` (retained), ``seed``,
         ``rhat_max``, ``ess_bulk_min``, ``ess_tail_min`` (over the rows where the
         basis is not negligible; the tail ESS also covers the band edges), ``negligible_rows``, ``lower_bound_mcse``,
-        ``upper_bound_mcse``, ``self_transition_fraction``,
-        ``bounces_per_trajectory``, ``relative_jitter``, ``sigma_n``,
-        ``sigma_n_estimated`` and ``runtime_s``.
+        ``upper_bound_mcse``, ``self_transition_fraction`` (the share of
+        rejected HMC trajectories), ``capped_fraction`` (the share rejected
+        at the reflection cap), ``drift_rejection_fraction`` (the share
+        rejected for roundoff), ``bounces_per_trajectory``,
+        ``trajectory_time`` (per chain, the value warmup ended with),
+        ``random_trajectory_time`` (per chain, whether the retained draws drew
+        their travel time), ``relative_jitter``, ``sampling_scale`` (the
+        power of two by which the chains scale the impedance), ``sigma_n``,
+        ``sigma_n_estimated``, ``blas`` (the BLAS, and the mode of MKL),
+        ``blas_repeatable`` (False when MKL runs without its reproducibility
+        mode) and ``runtime_s``.
     status, message, warnings
         ``"ok"``; a one-line summary; convergence warnings. The band is
         returned regardless of the warnings.
@@ -437,9 +485,17 @@ class BHTConsistencyResult(_Result):
     errors : tuple of str
         Error of the failed branch fit; empty on an ``"ok"`` run.
     optimizer_diagnostics : mapping
-        Deterministic start ``theta_0`` and per-branch optimizer summaries;
-        ``sigma_lambda_at_limit`` of a branch is True when the data do not bound
-        ``sigma_lambda``, which is then at the upper end of the search.
+        Deterministic start ``theta_0`` and per-branch optimizer summaries.
+        ``sigma_lambda_limit_status`` of a branch is the outcome of the fit
+        with ``sigma_lambda`` at the upper end of the search:
+        ``"at_limit"`` when that fit is not worse, so the data do not bound
+        ``sigma_lambda`` and that fit is returned; ``"interior"`` when it
+        converged and is worse, so the data bound ``sigma_lambda``;
+        ``"undetermined"`` when it did not converge from any start, in which
+        case the fit inside the search is returned and the run warns.
+        ``sigma_lambda_at_limit`` is True when the fit returned has
+        ``sigma_lambda`` at the upper end of the search, that is when the
+        status is ``"at_limit"``.
     epsilon : float
         RBF shape factor.
     A_re, A_im, A_H_re, A_H_im, M_temp, M, b_re, b_im : numpy.ndarray
@@ -542,6 +598,13 @@ class PeakAnalysisResult(_Result):
         of the sequential fit in increasing-tau order: maxima of the running
         residual, or its largest positive value where a shoulder has none.
         The ``basin_bounds`` of a seed are the centre bounds of its fit.
+    component_seed_origins : tuple of str
+        Where each component was seeded, in the order of
+        ``component_centers_log_tau``: ``"drt_maximum"``
+        (:data:`SEED_ON_DRT_MAXIMUM`) on one of ``candidates`` not taken by an
+        earlier seed, a maximum that the ridge DRT itself shows, or
+        ``"residual"`` (:data:`SEED_ON_RESIDUAL`) anywhere else on the
+        residual of the earlier components.
     component_centers_log_tau, component_amplitudes, component_widths_log_tau : numpy.ndarray
         The fitted parameters: centres (increasing natural-log tau), heights
         ``sigma_f**2`` and log-tau standard deviations.
@@ -550,7 +613,9 @@ class PeakAnalysisResult(_Result):
         ``sequential_evaluations``; ``joint_status``, ``joint_message`` and
         ``joint_evaluations`` of the joint refinement, ``None`` in separate mode.
     relative_l2_error : float
-        Fit residual norm divided by the DRT norm.
+        Norm of ``gamma_fit_tot - simple.gamma`` over the norm of
+        ``simple.gamma``: how closely the Gaussians reproduce the ridge DRT,
+        not whether they are the processes of the cell.
     status, message, warnings
         ``"ok"``, empty, and nonfatal fit warnings.
 
@@ -566,6 +631,7 @@ class PeakAnalysisResult(_Result):
     column_headings: list
     candidates: tuple
     selected_candidates: tuple
+    component_seed_origins: tuple
     component_centers_log_tau: np.ndarray
     component_amplitudes: np.ndarray
     component_widths_log_tau: np.ndarray
@@ -578,8 +644,9 @@ class PeakAnalysisResult(_Result):
         ``mu_ln_tau`` and ``sigma_ln_tau`` are the centre and the standard deviation of the Gaussian in
         ln(tau / 1 s), ``peak_height_ohm`` its height, ``tau_peak_s = exp(mu_ln_tau)``,
         ``characteristic_frequency_peak_hz = 1 / (2 pi tau_peak_s)`` and ``peak_area_ohm =
-        peak_height_ohm * sigma_ln_tau * sqrt(2 pi)``, the resistance of the peak. The keys are the column
-        names of the peak table of the exports, as in DRTtools.
+        peak_height_ohm * sigma_ln_tau * sqrt(2 pi)``, the resistance of the peak. ``seed_origin`` is the
+        :attr:`component_seed_origins` entry of the peak, ``"drt_maximum"`` or ``"residual"``. The keys are the
+        column names of the peak table of the exports, as in DRTtools, plus the area and the seed origin.
         """
         mu = np.asarray(self.component_centers_log_tau, dtype=float)
         order = np.argsort(mu, kind="stable")
@@ -595,6 +662,7 @@ class PeakAnalysisResult(_Result):
             tau,
             1.0 / (2.0 * np.pi * tau),
             height * sigma * np.sqrt(2.0 * np.pi),
+            np.asarray(self.component_seed_origins, dtype=str)[order],
         )
         return dict(zip(PEAK_TABLE_COLUMNS, columns, strict=True))
 
@@ -623,6 +691,11 @@ class BatchItemResult:
         Imaginary convention applied to the input and where it came from, as
         :class:`~pyDRTtools.spectrum.EIS_object` records them; ``None`` when
         the input could not be read.
+    impedance_unit : str or None
+        Unit of the impedance of the input after reading, as
+        :attr:`~pyDRTtools.spectrum.EIS_object.impedance_unit` records it
+        ("Ω", or an area-specific unit such as "Ω cm²"), also for an item
+        that failed after reading; ``None`` when the input could not be read.
     """
 
     input: str
@@ -634,6 +707,7 @@ class BatchItemResult:
     warnings: tuple[str, ...] = ()
     imaginary: str | None = None
     imaginary_source: str | None = None
+    impedance_unit: str | None = None
 
 
 @dataclass(frozen=True)

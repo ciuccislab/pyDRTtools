@@ -7,7 +7,15 @@ import warnings
 import numpy as np
 import pytest
 from boundary20 import LEGACY_GRID, STUDY_OPTIONS, boundary20_spectrum
-from conftest import EPS, EXAMPLE, ROOT, assert_roundoff_equal, expected_warnings, zarc_entry
+from conftest import (
+    EPS,
+    EXAMPLE,
+    ROOT,
+    assert_roundoff_equal,
+    broad_overlapping_zarcs,
+    expected_warnings,
+    zarc_entry,
+)
 
 from pyDRTtools import api, cli, grid_diagnostics
 from pyDRTtools.exceptions import OptionError
@@ -179,7 +187,10 @@ def test_a_tau_mode_beside_a_tau_grid_is_not_used():
             assert (options.tau_grid, options.tau_mode) == ((1e-3, 1e-2), "1/f")
         assert api.build_options(method, tau_grid=[1e-3, 1e-2]).tau_grid == (1e-3, 1e-2)
         assert api.build_options(method, tau_grid=[1e-3, 1e-2], tau_mode="1/f").tau_grid == (1e-3, 1e-2)
-    result = api.run_simple(_spectrum(1e-6), **BASE, tau_grid=[1e-8, 1e-3], tau_mode=ANGULAR)
+    # Two nodes: the DRT has not decayed at the first, past 1/(2 pi f_max), which also holds 6.7 % of the resistance.
+    fast_mass = "of the polarization resistance is carried by basis functions centred faster than 1/(2 pi f_max)"
+    with expected_warnings(re.escape(LEVEL_AT_LIMIT), re.escape(fast_mass)):
+        result = api.run_simple(_spectrum(1e-6), **BASE, tau_grid=[1e-8, 1e-3], tau_mode=ANGULAR)
     np.testing.assert_array_equal(result.tau, [1e-8, 1e-3])
 
 
@@ -216,9 +227,10 @@ def test_the_angular_grid_recovers_a_fast_zarc_that_1_over_f_clamps():
     with pytest.warns(CollocationGridWarning, match="The DRT peaks at tau"):
         legacy = api.run_simple(entry, **options, **LEGACY_GRID)
     # The angular grid reaches 1/(2 pi f_max): its warning opens with that limit, not with a grid that cuts off.
-    with pytest.warns(CollocationGridWarning, match=re.escape(EDGE_AT_LIMIT)):
-        with pytest.warns(CollocationGridWarning, match="R_inf = "):
-            angular = api.run_simple(entry, **options, tau_mode=ANGULAR, tau_extension=(0, 0))
+    with expected_warnings(re.escape(EDGE_AT_LIMIT), r"^R_inf = ") as caught:
+        angular = api.run_simple(entry, **options, tau_mode=ANGULAR, tau_extension=(0, 0))
+    assert len(caught) == 2 and len({str(record.message) for record in caught}) == 2
+    assert all(record.category is CollocationGridWarning for record in caught)
     assert _decades(_peak(legacy), 1.0 / freq.max()) < 0.005
     assert _decades(_peak(legacy), fastest) == pytest.approx(np.log10(2.0 * np.pi), abs=0.01)
     assert angular.tau.min() == pytest.approx(fastest, rel=1e-15)
@@ -569,10 +581,12 @@ def test_the_cli_batch_runs_on_a_custom_grid(tmp_path):
     assert cli.main(both) == cli.EXIT_USAGE_ERROR
 
 
-def test_the_2000_node_limit_holds_for_tau_grid_of_the_cli_and_not_for_an_array(tmp_path):
+def test_the_2000_node_limit_holds_for_tau_grid_of_the_cli_and_for_an_array(tmp_path):
     dense = np.logspace(-9.0, -2.0, 2001)
     for method in ("simple", "bayesian", "bht", "peak"):
-        assert len(api.build_options(method, tau_grid=dense).tau_grid) == 2001
+        assert len(api.build_options(method, tau_grid=dense[:-1]).tau_grid) == 2000
+        with pytest.raises(OptionError, match="2,001 nodes"):
+            api.build_options(method, tau_grid=dense)
     path = tmp_path / "debye.csv"
     Z = 10.0 + 100.0 / (1.0 + 1j * 2.0 * np.pi * FREQ * 1e-6)
     np.savetxt(path, np.column_stack((FREQ, Z.real, Z.imag)), delimiter=",")
@@ -789,12 +803,16 @@ def test_a_grid_short_of_the_band_limit_is_extended_to_it():
     assert edge.endswith("Extend it with tau_extension=(0.8, 0)" + REACHES_WINDOW)
 
 
-# The closing sentence of a flagged fast end (a peak) on a grid that reaches 1/(2 pi f_max), 31.8 ns of FREQ, which
-# the opening names.
+# The closing sentences of a flagged fast end (a peak) on a grid that reaches 1/(2 pi f_max), 31.8 ns of FREQ, which
+# the opening names: what the data cannot fix there, then the possible causes, none of them asserted.
 BAND_LIMIT = (
-    "The grid already reaches 1/(2 pi f_max), the fastest time the data constrain: the fast process lies at or beyond "
-    "it, so the data determine neither R_inf nor the position of the fastest peak, and a longer grid would trade its "
-    "resistance against R_inf"
+    "The grid already reaches 1/(2 pi f_max), the fastest time the data constrain, so the data fix neither R_inf nor "
+    "the position of the fastest peak"
+)
+BAND_LIMIT_CAUSES = (
+    ". Possible causes are a broad relaxation tail, truncation of the measured band at f_max with resistance "
+    "moved into R_inf, or a fast process at or beyond 1/(2 pi f_max) that the data do not resolve; measuring to "
+    "higher frequencies tells them apart."
 )
 
 
@@ -818,8 +836,8 @@ def test_a_fast_end_at_the_band_limit_warns_without_suggesting_an_extension(grid
     sensitivity = result.grid_sensitivity
     # R_inf of the run and of the refit, once: in the comparison's sentence, which goes before the closing one.
     r_inf = f"R_inf changes from {result.resistance:.4g} to {sensitivity.resistance[1]:.4g} Ohm."
-    assert edge.endswith(f"{r_inf} {BAND_LIMIT}. Measuring to higher frequencies resolves it.")
-    # R_inf: changed by the refit, not determined by the data, traded against.
+    assert edge.endswith(f"{r_inf} {BAND_LIMIT}{BAND_LIMIT_CAUSES}")
+    # R_inf: changed by the refit, not fixed by the data, one of the possible causes.
     assert edge.count("R_inf") == 3 and "in this run" not in edge and "tau_extension=" not in edge
     # The comparison's numbers, which would warn on a grid short of the limit, grade a note here and go into the edge
     # warning.
@@ -835,10 +853,58 @@ def test_a_custom_grid_at_the_band_limit_says_so_instead_of_widening():
         result = api.run_simple(_spectrum(5e-9), **BASE, tau_grid=tau_grid)
     assert result.suggested_tau_extension is None and result.grid_sensitivity is None
     [edge] = [text for text in recorded if text.startswith(f"{EDGE_AT_LIMIT}3.18e-08 s: at tau = ")]
-    # No comparison on a custom grid: R_inf of the run alone.
-    r_inf = f"{result.resistance:.4g} Ohm in this run"
-    assert edge.endswith(f"{BAND_LIMIT} ({r_inf}). Measuring to higher frequencies resolves it.")
+    # No comparison on a custom grid: R_inf of the run alone, before the closing sentences.
+    r_inf = f"R_inf is {result.resistance:.4g} Ohm in this run."
+    assert edge.endswith(f"{r_inf} {BAND_LIMIT}{BAND_LIMIT_CAUSES}")
     assert "Widen tau_grid" not in edge
+
+
+def test_the_band_limit_warning_reports_what_moved_and_asserts_no_process():
+    # Two contrasting spectra whose DRT peaks at 1/(2 pi f_max): the broad tail of the audit's D01 case, whose
+    # analytical DRT has one maximum near 1 ms and no process near 1e-7 s, and Boundary20 C19, a real 10 Ohm RC at
+    # 1 us, faster than the first node. Both warnings give what the grid comparison measured (how far the fastest
+    # peak and R_inf moved), then the same possible causes.
+    runs = {
+        "broad tail": (broad_overlapping_zarcs(), dict(rbf_type="Gaussian", **GUI_DEFAULT)),
+        "fast RC": (boundary20_spectrum("C19"), dict(STUDY_OPTIONS, **GUI_DEFAULT)),
+    }
+    closings = {}
+    for name, (entry, options) in runs.items():
+        with expected_warnings(re.escape(EDGE_AT_LIMIT), allowed=(r"R_inf = .* at lambda = .*: its spread",)) as caught:
+            result = api.run_simple(entry, **options)
+        [edge] = [str(r.message) for r in caught if str(r.message).startswith(EDGE_AT_LIMIT)]
+        s = result.grid_sensitivity
+        measured = (
+            f"the fastest peak moves from {s.fast_peak_tau:.3g} s to {s.refit_peak_tau:.3g} s "
+            f"({s.peak_shift_decades:.2f} decades); R_inf changes from {s.resistance[0]:.4g} to {s.resistance[1]:.4g} "
+            "Ohm."
+        )
+        # The measurement comes first, then what the data cannot fix and the causes; no process is said to be there.
+        assert measured in edge and edge.index(measured) < edge.index(BAND_LIMIT)
+        assert edge.endswith(f"{measured} {BAND_LIMIT}{BAND_LIMIT_CAUSES}")
+        assert "the fast process" not in edge and "lies at or beyond" not in edge
+        closings[name] = edge[edge.index(BAND_LIMIT) :]
+        if name == "broad tail":
+            # The audit's numbers: the first maximum moves from 1.67e-7 s to 1.32e-3 s.
+            assert (s.fast_peak_tau, s.refit_peak_tau) == pytest.approx((1.67e-7, 1.32e-3), rel=5e-3)
+            assert s.resistance == pytest.approx((0.4596, 0.2516), abs=1e-4)
+        else:
+            assert s.peak_shift_decades == pytest.approx(0.27, abs=0.005) and s.resistance[1] < 1e-6
+    # The data cannot tell the two apart, and neither does the closing.
+    assert closings["broad tail"] == closings["fast RC"]
+
+
+def test_an_ungraded_comparison_at_the_band_limit_still_joins_the_edge_warning():
+    # LIB_data.txt as the tutorial runs it on its second grid (blocked-kf-1se selects lambda = 2.5e-3 there): the DRT
+    # has not decayed at 1/(2 pi f_max), and the grid comparison moves 0.3 %, too little to grade. At the band limit
+    # what it measured is all that the edge warning can report: its numbers go in, and R_inf is quoted there only.
+    with record_warnings() as recorded:
+        result = api.run_simple(LIB, cv_type="custom", reg_param=2.5e-3, induct_used=1, tau_extension=(0, 1.8))
+    sensitivity = result.grid_sensitivity
+    assert sensitivity is not None and sensitivity.level is None
+    [edge] = [text for text in recorded if text.startswith(LEVEL_AT_LIMIT)]
+    sentence = grid_diagnostics.grid_sensitivity_sentence(sensitivity)
+    assert f"{sentence} The grid already reaches" in edge and "in this run" not in edge
 
 
 @pytest.mark.parametrize("points_per_decade", [6, 10, 20, 30])
@@ -891,14 +957,10 @@ def test_a_flagged_fast_end_at_the_band_limit_adds_nothing_to_the_suggestion(
 
 def test_the_band_limit_sentence_closes_the_warning_of_a_fast_end():
     tau, fwhm, limit = np.logspace(-6.5, 0, 66), 0.23, 1.0 / (2.0 * np.pi * 1e6)
-    band = (
-        "The grid already reaches 1/(2 pi f_max), the fastest time the data constrain: the fast process lies at or "
-        "beyond it, so the data determine neither R_inf nor the position of the fastest peak, and a longer grid would "
-        "trade its resistance against R_inf"
-    )
-    # A DRT that has not decayed there has no peak to place: the data do not determine its fast end.
+    band = BAND_LIMIT
+    # A DRT that has not decayed there has no peak to place: the data do not fix its fast end.
     level_band = band.replace("the position of the fastest peak", "the fast end of the DRT")
-    closing = ". Measuring to higher frequencies resolves it."
+    closing = BAND_LIMIT_CAUSES
     # The fast end opens with the limit of the band: nothing is said to be cut off there.
     peak = (
         "The DRT peaks at the fast limit of the measured band, 1/(2 pi f_max) = 1.59e-07 s: at tau = 4e-07 s, within 2 "
@@ -906,8 +968,9 @@ def test_the_band_limit_sentence_closes_the_warning_of_a_fast_end():
     )
     common = dict(tau_mode=ANGULAR, band_limit=limit)
     message = grid_diagnostics.edge_peak_message([4e-7], [], tau, (0, 0.8), fwhm, resistance=(2.966, 0.8008), **common)
+    # What was measured comes first: R_inf of the run and of the refit.
     assert message == (
-        f"{peak} {band} (2.966 Ohm in this run, 0.8008 Ohm in the refit of the grid comparison){closing}"
+        f"{peak} R_inf is 2.966 Ohm in this run and 0.8008 Ohm in the refit of the grid comparison. {band}{closing}"
     )
     # A comparison quotes R_inf of the run and of the refit: the closing sentence does not quote them again.
     comparison = "A refit moves 1 Ohm; R_inf changes from 2.966 to 0.8008 Ohm."
@@ -917,7 +980,7 @@ def test_the_band_limit_sentence_closes_the_warning_of_a_fast_end():
     assert message == f"{peak} {comparison} {band}{closing}"
     # Without a comparison, and where the data do not determine R_inf (Im Data).
     message = grid_diagnostics.edge_peak_message([4e-7], [], tau, (0, 0.8), fwhm, resistance=(2.966, None), **common)
-    assert message.endswith(f"{band} (2.966 Ohm in this run){closing}")
+    assert message.endswith(f"{peak} R_inf is 2.966 Ohm in this run. {band}{closing}")
     nan = float("nan")
     level = dict(fast_level=0.2, resistance=(nan, nan))
     message = grid_diagnostics.edge_peak_message([], [], tau, (0, 0.8), fwhm, **level, **common)
@@ -1332,6 +1395,9 @@ def test_the_lambda_sensitivity_solves_leave_the_main_solution_unchanged():
     assert (result.resistance, result.inductance) == (solved.resistance, solved.inductance)
 
 
+ZERO_DRT_NOTE = "The DRT is zero to working precision: its largest value, "
+
+
 def test_a_drt_without_peaks_has_no_peak_stability_and_only_the_zero_drt_note():
     # A resistance in series with an inductance: R_inf and L hold the whole spectrum, and gamma is 0 at all three
     # lambdas.
@@ -1340,13 +1406,15 @@ def test_a_drt_without_peaks_has_no_peak_stability_and_only_the_zero_drt_note():
     with expected_warnings(r"Most imaginary impedance values are positive"):
         entry = EIS_object(freq, np.full(freq.size, 2.0), 2.0 * np.pi * freq * 1e-6, imaginary="Zpp")
         result = api.run_simple(entry, **{**STUDY_OPTIONS, "induct_used": 1}, **GUI_DEFAULT, **LEGACY_GRID)
-    assert np.all(result.gamma == 0.0)
+    # The ridge solve leaves rounding in gamma on some BLAS builds, so zero means below the zero-DRT guard.
+    assert np.all(np.isfinite(result.gamma)) and np.all(result.gamma >= 0.0)
+    assert np.max(np.abs(result.gamma)) < grid_diagnostics.ZERO_DRT_FRACTION * np.max(np.abs(entry.Z_exp))
     sensitivity = result.lambda_sensitivity
     assert sensitivity["peaks"] == ((), (), ())
     assert sensitivity["peak_neighbours"] == sensitivity["peak_shift_decades"] == sensitivity["unstable_peaks"] == ()
     # A DRT that is zero to working precision says so in one note.
     [note] = result.notes
-    assert note.startswith("The DRT is zero to working precision: its largest value, 0 Ohm, is below 1e-09")
+    assert note.startswith(ZERO_DRT_NOTE) and "is below 1e-09 of the largest |Z| of the data" in note
 
 
 def test_peak_stability_judges_the_peaks_of_the_selected_lambda_only():
@@ -1423,8 +1491,6 @@ def test_the_example_spectrum_has_one_peak_note(workflow, grid):
 
 
 # A DRT of rounding noise (grid_diagnostics.is_zero_drt)
-
-ZERO_DRT_NOTE = "The DRT is zero to working precision: its largest value, "
 
 
 @pytest.mark.parametrize("grid", [{}, LEGACY_GRID], ids=["default", "legacy"])
@@ -1819,7 +1885,7 @@ def test_the_four_resistance_sentences_take_the_unit_of_the_data():
     assert "of the data (2 Ohm), so R_inf" in zero
     assert grid_diagnostics.zero_drt_note(np.full(3, 2e-15), np.full(3, 2.0 + 0j), unit=area) == in_area(zero)
     band = grid_diagnostics.band_limit_sentence((2.966, 0.8008))
-    assert "R_inf (2.966 Ohm in this run, 0.8008 Ohm in the refit of the grid comparison)" in band
+    assert band.startswith("R_inf is 2.966 Ohm in this run and 0.8008 Ohm in the refit of the grid comparison. ")
     assert grid_diagnostics.band_limit_sentence((2.966, 0.8008), unit=area) == in_area(band)
     sensitivity = {"lambda": (1e-4, 1e-3, 1e-2), "R_inf": (7.68, 5.18, 0.0)}
     spread = grid_diagnostics.lambda_sensitivity_message(sensitivity, 100.0)
@@ -1858,8 +1924,9 @@ BARE_OHM = re.compile(r"\bOhm\b(?! cm²)")
 @pytest.mark.parametrize(
     ("spectrum", "quoted"),
     [
-        # A fast peak at the band limit: the closing sentence quotes R_inf of the run and of the refit.
-        ("C06", "R_inf (1.884 Ohm cm² in this run, 1.884 Ohm cm² in the refit of the grid comparison)"),
+        # A fast peak at the band limit with a grid comparison too small to grade: its sentence still quotes what
+        # moved and R_inf of the run and of the refit.
+        ("C06", "(0.00 decades); R_inf changes from 1.884 to 1.884 Ohm cm²."),
         # The same with a graded grid comparison: its sentence quotes what moved and R_inf.
         ("C07", "moves 3.91 Ohm cm² (38.0 % of the polarization resistance)"),
         # The bundled example: the grid comparison at the band limit is a note.

@@ -98,7 +98,7 @@ class LambdaSelection:
         What became of the fallback that ``fallback_reason`` explains:
         ``"used"``, ``"refused"`` (``"auto"`` kept the selection) or
         ``"not applicable"``; empty when none was triggered, or when
-        ``"auto"`` kept the selection because blocked-kf-1se found no larger
+        ``"auto"`` kept the selection because blocked-kf-1se found a smaller
         lambda.
     fallback_trigger : str
         What asked blocked-kf-1se: ``"lower_end"`` (the selection lies on
@@ -151,11 +151,15 @@ class LambdaSelection:
     def describe(self) -> str:
         """Return one line with lambda, the effective method, a boundary note and the fallback reason.
 
-        The lambda of the requested method follows the effective method when a fallback replaced it.
+        A run that did not fall back names one method, as ``lambda = 0.00054 (mGCV).``. When a fallback
+        replaced the requested method, the line says so and names both, with the lambda of the requested one:
+        ``lambda = 1e-07 (blocked-kf-1se, by fallback from the requested mGCV, which selected 1e-08).``
         """
         method = self.effective_method
-        if self.requested_lambda != self.lambda_:
-            method += f"; {self.requested_method} selected {self.requested_lambda:.6g}"
+        if self.requested_method != self.effective_method:
+            method += (
+                f", by fallback from the requested {self.requested_method}, which selected {self.requested_lambda:.6g}"
+            )
         text = f"lambda = {self.lambda_:.6g} ({method})"
         if self.at_boundary and self.grid.size:
             # The end nearer to lambda on the log scale; no interior minimum was found inside the interval.
@@ -523,8 +527,9 @@ def _auto_fallback(scorer, interval, lambda_value, expansion_factor, max_expansi
     """The blocked-kf-1se selection that replaces a lower-end ``lambda_value`` under ``fallback_on_boundary="auto"``.
 
     Returns ``(selection, unused)``. ``selection`` is the selection of ``fallback_on_boundary=True``, made with
-    its warnings only when it is used. It is ``None``, and the lower-end selection is kept, when it is no larger
-    than ``lambda_value``, or when the spectrum has no frequencies or too few of them for blocked validation.
+    its warnings only when it is used. It is ``None``, and the lower-end selection is kept, when it is smaller
+    than ``lambda_value`` (by more than ``BOUNDARY_LOG_ATOL`` in ``ln lambda``; a selection of the lower end itself
+    is used), or when the spectrum has no frequencies or too few of them for blocked validation.
     Its one-SE rule touches the lower end of its first grid on measured spectra as well as on noise-free ones;
     on a measured spectrum whose inductive or diffusion end GCV, mGCV, rGCV and kf chase it stays well inside
     the interval as its grid is widened below it, while on a noise-free spectrum it follows the widened grid
@@ -541,7 +546,10 @@ def _auto_fallback(scorer, interval, lambda_value, expansion_factor, max_expansi
         return None, ""
     searched = _blocked_kf_1se(scorer, interval[0], interval[1], expansion_factor, max_expansions)
     fallback, grid, side = searched[0], searched[1], searched[4]
-    if not fallback > lambda_value:
+    # Larger, or the same to roundoff. A fallback that selects the lower end itself meets a scanned selection of
+    # exp(log(lower)), a few units in the last place below or above it by the value of ``lower`` and by the
+    # platform; compared as floats, the same tie was a fallback for one interval or platform and none for another.
+    if not np.log(fallback) - np.log(lambda_value) > -BOUNDARY_LOG_ATOL:
         return None, ""
     above = np.log(fallback) - np.log(interval[1]) > BOUNDARY_LOG_ATOL
     if side == "upper" or above:
@@ -705,9 +713,10 @@ class EnvelopeSuggestion:
         Whether ``lambda_`` is the smallest scanned lambda: the end of the
         scan rather than a threshold crossing.
     sigma_ratio : tuple of float or None
-        Plug-in noise of a default run without ``sigma_n`` divided by the
-        supplied ``sigma_n``, one value per supplied component the fit uses;
-        ``None`` when ``sigma_n`` is not supplied.
+        Residual scale (noise plus model misfit) of a default run without
+        ``sigma_n`` divided by the supplied ``sigma_n``, one value per
+        supplied component the fit uses; ``None`` when ``sigma_n`` is not
+        supplied. On a sharp spectrum a ratio far above 1 indicates misfit.
     sigma_ratio_bounds : tuple of float or None
         ``(lower, upper)`` band that each ratio stays inside, with
         probability ``1 - 2e-6``, when ``sigma_n`` is right.
@@ -814,10 +823,10 @@ def suggest_lambda_by_envelope(
 
     When the smallest scanned lambda already passes, the suggestion is the
     end of the scan, not a threshold crossing (``at_grid_minimum``). With a
-    supplied ``sigma_n`` the residual noise of a default run without
+    supplied ``sigma_n`` the residual scale (noise plus model misfit) of a default run without
     ``sigma_n`` (selector and plug-in noise of
     :class:`~pyDRTtools.options.RidgeOptions`) is compared with it:
-    ``sigma_ratio`` holds plug-in over supplied noise, and
+    ``sigma_ratio`` holds that scale over the supplied noise, and
     ``sigma_mismatch`` is set when a ratio leaves the chi-square band of
     ``nu = n - 2 tr S + tr S'S`` degrees of freedom, those of the ridge fit
     on its free (``x > 0``) coefficients (half of them for each ratio of a

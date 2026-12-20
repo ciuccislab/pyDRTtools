@@ -1,5 +1,45 @@
 # Tau and sign conventions
 
+## τ = 1/f or 1/(2πf)?
+
+Two different times are involved, and the choice between `1/f` and
+`1/(2πf)` concerns only the second.
+
+- **The time constant of a physical process.** An RC element (a resistance
+  R parallel to a capacitance C) has the time constant `tau_0 = R C`. Its
+  DRT peak lies at `tau_0`, and the apex of its `-Z''` lies at
+  `f = 1/(2 pi tau_0)`. A time read off the DRT plot is this time constant;
+  do not multiply or divide it by 2π. A time estimated from the apex
+  frequency of an arc is `1/(2 pi f_apex)`. This holds on every grid
+  ([Relaxation times](#relaxation-times)).
+- **The centres of the basis functions.** A run builds the DRT from basis
+  functions centred at its collocation times, `SimpleResult.tau`. A centre is
+  a building block of the fit, not a process: a peak can lie between two
+  centres, and the grid of centres only has to cover the times the data
+  constrain, about `1/(2 pi f_max)` to `1/(2 pi f_min)`. `tau_mode` chooses
+  the centres: `1/(2πf)`, the characteristic time of each measured
+  frequency, or `1/f`, which lies 0.8 decade (`log10(2 pi)`) slower.
+
+The defaults:
+
+- **Simple, Bayesian and peak runs** (and the GUI's DRT runs, and
+  `pyDRTtools batch`) centre the basis functions at the characteristic times
+  `1/(2 pi f)` and continue the grid by 0.8 decade toward slow times:
+  `tau_mode="1/(2pi f)"`, `tau_extension=(0, 0.8)`. The grid starts at the
+  fastest time the data constrain and still reaches `1/f_min`, as the
+  legacy grid does ([The default collocation grid](#the-default-collocation-grid)).
+- **BHT** keeps the legacy grid `1/f` without extension, the default of
+  MATLAB DRTtools. On the `1/(2πf)` nodes it tells a Kramers-Kronig
+  consistent spectrum from an inconsistent one much less well, and it
+  determines the series inductance about ten times less precisely
+  ([BHT: Collocation grid](bht.md#collocation-grid)).
+
+For processes well inside the measured band, both grids give nearly the same
+DRT. They differ at the fast end, where the `1/f` grid stops 0.8 decade
+short of `1/(2 pi f_max)`. `EIS_object.tau` holds `1/f` for every measured
+frequency. It labels the data and is neither the collocation grid nor the
+time axis of a peak.
+
 ## Relaxation times
 
 The DRT, the output grid `out_tau` and every plot are functions of the
@@ -220,7 +260,7 @@ BHT collocates on the legacy grid `1/f` by default, and takes `tau_mode`,
 grid**, with the fields min / s, max / s and pts / decade, log-spaced with
 `round(decades × pts) + 1` nodes as in MATLAB DRTtools; the Custom range takes at least 1 point per decade,
 and both it and `--tau-grid` at most 2000 nodes, as DRTtools, checked before the grid is built; an array
-passed as `tau_grid` is not limited), replaces the grid by a custom one: at least
+passed as `tau_grid` too, see [Grid size limit](#grid-size-limit)), replaces the grid by a custom one: at least
 two finite, positive, strictly monotonic timescales, which may be more or
 fewer than the frequencies; the piecewise-linear basis with the 2nd-order
 penalty (`rbf_type="PWL"`, `der_used="2nd order"`) needs at least three
@@ -235,6 +275,65 @@ the default grid.
 For example, `tau_grid=np.logspace(-7, 2, 91)` on 51 frequencies from 10 kHz
 to 0.1 Hz keeps the ten points per decade of the data and reaches three
 decades past `1/f_max` and one past `1/f_min`.
+
+## Grid size limit
+
+An extension adds nodes at the mean log spacing of the measured grid, so a
+band of closely spaced frequencies turns a fixed number of decades into a
+very large grid. Five frequencies `100 + h * [0, 1, 2, 3, 4]` Hz on the
+default grid:
+
+| h / Hz | Nodes | One dense matrix, `8 (N + 2)²` bytes |
+| --- | --- | --- |
+| 1 | 193 | 0.29 MiB |
+| 0.1 | 1,851 | 26 MiB |
+| 0.01 | 18,430 | 2.5 GiB |
+| 0.001 | 184,216 | 253 GiB |
+
+A run holds several such matrices, factorizes them in a time that grows with
+the cube of the node count, and maps the coefficients to `output_tau_density`
+output times per node. No collocation grid may therefore have more than
+`MAX_COLLOCATION_NODES` (2000, in `pyDRTtools.options`) nodes: the grid of
+`tau_mode` and `tau_extension`, the measured grid (one node per frequency), a
+`tau_grid` array, a Custom range of the GUI and `--tau-grid`. A Simple run with
+automatic λ takes about 30 s at 2000 nodes and 100 s at 3000; the bundled
+spectra have at most 163 nodes, their grid comparison included.
+
+The count comes first, `spectrum.collocation_node_count(freq, extension, tau_mode)`,
+and builds no grid:
+
+```python
+import numpy as np
+from pyDRTtools.spectrum import collocation_node_count
+
+freq = 100 + 0.001 * np.arange(5)
+print(collocation_node_count(freq, (0, 0.8), "1/(2pi f)"))  # 184216
+```
+
+- A **requested fit** above the limit (Simple, Bayesian, peak and BHT runs, a
+  batch item, `compare_grids` and the envelope scan) raises `EISInputError`
+  before any grid or matrix is built, within milliseconds. The message gives
+  the node count, the mean spacing in decades, the size of one dense matrix
+  and a bounded grid to use instead, `tau_grid=np.logspace(...)` with 10
+  points per decade over the same span, and `tau_extension=(0, 0)` where the
+  measured nodes alone are within the limit. For a band narrower than one
+  decade it adds that a smaller grid makes the fit feasible but that the band
+  still limits what the DRT can resolve. A batch records the error for that
+  item and goes on. A `tau_grid` of more than 2000 timescales raises
+  `OptionError` when the options are built. `compare_grids` counts both grids
+  before its first run.
+- An **optional comparison** above the limit, the grid comparison of a
+  Simple run (`grid_check=True`), is skipped: the run returns its fit with
+  `grid_sensitivity=None`, and a note, logged and exported with the other
+  notes, gives the node count of the continued grid. With `tau_extension=(0, 0)`
+  the five frequencies of the last row fit on their 5 nodes, while the
+  comparison would need 460,533.
+- No grid is ever coarsened to fit the limit: that would change the fit
+  that was asked for.
+
+The GUI shows the message of the refusal in the **Effective epsilon ε**
+field and its tooltip as soon as the grid of the τ grid controls exceeds the
+limit, and its proposed Custom range never has more than 2000 nodes.
 
 ## What an extension does not solve
 
@@ -264,14 +363,14 @@ penalty, combined data, no inductance):
   a fast extension beyond it as a choice of the regularization. A grid that
   reaches `1/(2 pi f_max)` therefore suggests no fast extension
   ([Edge peak](#grid-diagnostics)): on the default grid C07 is flagged, and
-  its warning says that a longer grid would trade the process against
-  `R_inf`, 2.97 Ω in the run and 0.80 Ω in the refit of the grid comparison.
+  its warning reports that `R_inf` changes from 2.97 Ω in the run to
+  0.80 Ω in the refit of the grid comparison.
 - **Processes outside the measured band.** C19 (1 µs, apex at 159 kHz above
   `f_max` = 100 kHz) and C20 (3 s, apex at 0.053 Hz below `f_min` = 1 Hz)
   leave only a tail in the data. On the default grid neither is recovered,
   and both runs flag their end (C19 at `R_inf` = 5.6 Ω for the true 2 Ω, with
-  the warning that its process lies at or beyond the limit of the measured
-  band); on `"1/f"`, `(1.5, 1.5)` at λ = 1e-3 both
+  a warning that names a process at or beyond the limit of the measured band
+  as one possible cause, not as a finding); on `"1/f"`, `(1.5, 1.5)` at λ = 1e-3 both
   peaks fall within 0.1 decade, C19 at an `R_inf` of 0.26 Ω for the true
   2 Ω, while under mGCV the C20 peak lies 0.23 decade off. Where a peak beyond the band lands is
   set by the regularization and the grid, not by the data: measure the band
@@ -321,17 +420,27 @@ checks its grid and warns with a `CollocationGridWarning`
   limit, not with a grid that may cut off a faster process: "The DRT peaks
   at the fast limit of the measured band, 1/(2 pi f_max) = 1.59e-06 s: at
   tau = ..." (or "has not decayed at the fast limit of the measured band",
-  with the share at the fastest collocation time). It closes with the
-  consequence: the grid already reaches `1/(2 pi f_max)`, the fastest time
-  the data constrain; the fast process lies at or beyond it, so the data
-  determine neither `R_inf` nor the position of the fastest peak (nor the
-  fast end of a DRT that has not decayed there); a longer grid would trade
-  its resistance against `R_inf`; and measuring to higher frequencies
-  resolves it. On C19 (10 Ohm at 1 µs, `lambda = 1e-3`) the peak lies at
-  1.61 µs and `R_inf` at 5.64 Ohm for the true 2 Ohm. `R_inf` of the run and of the refit of the
-  [grid comparison](#grid-comparison) is quoted once: in the comparison's
-  sentence when the comparison graded that end, else in the closing
-  sentence. A flagged slow end keeps its own sentence ("It also peaks at
+  with the share at the fastest collocation time). Then it reports what was
+  measured, without naming a cause: the sentence of the
+  [grid comparison](#grid-comparison), how far the fastest peak and `R_inf`
+  moved when the grid was continued (without a comparison, `R_inf` of the
+  run). It closes with what follows and what does not: the grid already
+  reaches `1/(2 pi f_max)`, the fastest time the data constrain, so the data
+  fix neither `R_inf` nor the position of the fastest peak (nor the fast end
+  of a DRT that has not decayed there). Possible causes are a broad
+  relaxation tail, truncation of the measured band at `f_max` with
+  resistance moved into `R_inf`, or a fast process at or beyond
+  `1/(2 pi f_max)` that the data do not resolve; measuring to higher
+  frequencies tells them apart. The data alone cannot. Two noiseless ZARCs
+  with φ = 0.4 (30 Ω at 1 ms and 15 Ω at 1 s, 1 MHz to 0.1 mHz, Gaussian
+  basis, `lambda = 1e-3`) have a DRT with one maximum, near 1 ms, and no
+  process near 0.1 µs; yet the run peaks at 0.167 µs, and the refit moves
+  that maximum 3.90 decades to 1.32 ms and `R_inf` from 0.46 to 0.25 Ω. On
+  C19 (10 Ohm at 1 µs, `lambda = 1e-3`) a process does lie there: the peak
+  at 1.61 µs moves 0.27 decade, and `R_inf`, 5.64 Ohm for the true 2 Ohm,
+  drops to 0. Both warnings close with the same sentences. `R_inf` of the
+  run and of the refit is quoted once: in the comparison's sentence whenever
+  the comparison ran, else in the closing sentences. A flagged slow end keeps its own sentence ("It also peaks at
   ...: the collocation grid may cut off a slower process.") and its
   remedy. Nothing is added to the fast entry of
   `suggested_tau_extension`; a flagged slow end still gets its decade, and
@@ -447,7 +556,8 @@ ridge-based run holds `edge_peak`, `edge_level`, `suggested_tau_extension`,
 beside the requested and the effective method. `batch_summary.csv` appends
 their scalars: `edge_peak`, `edge_level_fast`, `grid_moved_fraction_fast`,
 `grid_moved_resistance_fast`, `grid_peak_shift_decades`, `unstable_peaks`
-(a count), `requested_lambda` and `n_notes`. The GUI run details add one line
+(a count), `requested_lambda` and `n_notes`, followed by `impedance_unit` and the series terms
+`inductance_mode`, `discarded_inductive_points` and `relative_residual`. The GUI run details add one line
 for the end levels when an end is flagged, one for a
 [grid comparison](#grid-comparison) graded note or warning (share moved,
 fastest peak before and after), one per unstable peak and, after a
@@ -489,8 +599,13 @@ decades) at lambda = 0.0001 or 0.01: 5.31e-05 s (moves 0.25 decades). Its
 position is set by the regularization as much as by the data." It is a note,
 not a warning: on noisy data it is common (two or three peaks of the bundled
 `1ZARC.csv` at every setting, three or four ripples of `LIB_data.txt` and
-`data_1.csv`), and it describes the estimate, not a fault. The dict, the GUI
-**Details** and the exports keep one entry per peak. A DRT that has no peak
+`data_1.csv`), and it describes the estimate, not a fault. The dict and the
+exports keep one entry per peak. The peak sensitivity line of the GUI
+**Details** and of `result.ridge.lambda_summary()`
+([Which selector ran](lambda-selection.md#which-selector-ran)) gives the
+number of peaks at `lambda / 10`, `lambda` and `10 lambda` and each unstable
+peak with its match at the two other lambdas, as "0.0022 s (0.00356 s,
+0.00614 s)" or "1.8 s (1.92 s, absent)". A DRT that has no peak
 has nothing to judge, and one that is zero to working precision is not
 judged ([Run notes](#run-notes)).
 
@@ -562,8 +677,9 @@ band, where a basis function trades its resistance against `R_inf`: the
 number measures that trade, not a grid that is too short. Such a comparison
 never warns, never sets `suggested_tau_extension` and never flags the fast
 end by itself; its note says what the number means there. When the
-edge-peak warning of the fast end fired, the comparison's numbers still go
-into that warning. Measured on the default grid: the bundled `1ZARC.csv` at
+edge-peak warning of the fast end fired, the comparison's numbers go into
+that warning whatever their grade, even below the 0.5 % of a note: what
+moved is what that warning reports. Measured on the default grid: the bundled `1ZARC.csv` at
 the API defaults moves 0.84 % (0.425 Ohm) and its first-node peak by 0.59
 decade, which warns on a grid short of the limit; here it is one note, and
 the run raises no warning. With the study options at `lambda = 1e-3`, C10,
@@ -611,7 +727,9 @@ The comparison costs one more assembly and one more solve per run. It is
 switched off with `grid_check=False` (`--no-grid-check` in
 `pyDRTtools batch`), and then `grid_sensitivity` is `None`; the run is
 otherwise the same. It does not apply to a custom `tau_grid`, nor when
-`tau_extension` is at its limit on both sides (a note says so). The FWHM
+`tau_extension` is at its limit on both sides (a note says so), nor when
+the continued grid would have more than `MAX_COLLOCATION_NODES` nodes (a
+note gives the count; see [Grid size limit](#grid-size-limit)). The FWHM
 Coefficient keeps epsilon on a continued grid, whose steps are the mean step
 of the measured grid; should the shape control give the refit another
 epsilon, there is no comparison, and a note says why.
@@ -641,10 +759,10 @@ legacy grid (`"1/f"`, `(0, 0)`) both reach 0.8 decades past
 exceeds 5 %, the
 mass there says that the impedance has not reached its low-frequency limit
 at `f_min`, as with a diffusion or blocking element such as a Warburg
-element or a CPE. That is a property of the data, not a grid that is too
+element or a CPE, or a relaxation slower than the band. That is a property of the data, not a grid that is too
 short, so the run reports it as a note, quoting both slow fractions: the
 share slower than `1/(2 pi f_min)` and the share slower than `1/f_min`
-(0 % on the legacy grid, the last nodes on the default grid). The DRT there stands in for that element, and
+(0 % on the legacy grid, the last nodes on the default grid). The DRT there stands in for what lies below `f_min`, and
 the low-frequency resistance is still not determined by the data. A grid
 comparison graded `"note"`, the reason for a comparison not made, and the
 peaks that the [peak stability](#peak-stability) finds unstable (one note

@@ -259,6 +259,55 @@ def test_gui_export_writes_one_flat_metadata_dict(simple_result, tmp_path):
     datetime.fromisoformat(metadata["timestamp"])
 
 
+def _unit_spectrum(path, unit=None):
+    """A 30-point RC spectrum as a CSV file whose header gives the impedance in ``unit`` (no unit for ``None``)."""
+    frequencies = np.logspace(-1.0, 4.0, 30)
+    impedance = 1.0 + 4.0 / (1.0 + 2j * np.pi * frequencies * 1e-2)
+    named = f" ({unit})" if unit else ""
+    rows = "".join(f"{f},{z.real},{z.imag}\n" for f, z in zip(frequencies, impedance))
+    path.write_text(f"freq,Zreal{named},Zimag{named}\n" + rows, encoding="utf-8")
+    return path
+
+
+def _exported_units(path):
+    """The method and impedance_unit embedded in an exported PNG and those of its sidecar, read from disk."""
+    from PIL import Image
+
+    embedded = json.loads(Image.open(path).text["pyDRTtools.ExportMetadata"])
+    sidecar = json.loads(Path(f"{path}.metadata.json").read_text(encoding="utf-8"))
+    return [(metadata["method"], metadata["impedance_unit"]) for metadata in (embedded, sidecar)]
+
+
+def test_a_figure_of_data_only_records_the_unit_of_its_spectrum_and_a_fitted_one_that_of_its_result(tmp_path):
+    from matplotlib.figure import Figure
+
+    figure = Figure()
+    figure.add_subplot().plot([1, 2], [3, 4])
+    asr = api.load_eis_file(_unit_spectrum(tmp_path / "asr.csv", "Ohm cm2"))
+    plain = api.load_eis_file(_unit_spectrum(tmp_path / "plain.csv"))
+    assert (asr.impedance_unit, plain.impedance_unit) == ("Ω cm²", "Ω")
+
+    io.export_figure(figure, tmp_path / "raw.png", None, {"imaginary": "Zpp"}, impedance_unit=asr.impedance_unit)
+    assert _exported_units(tmp_path / "raw.png") == [("none", "Ω cm²")] * 2
+    io.export_figure(figure, tmp_path / "old_call.png")  # a call without the unit records Ohm, as before
+    assert _exported_units(tmp_path / "old_call.png") == [("none", "Ω")] * 2
+    # A fitted result records the unit it was fitted in, whatever unit is passed beside it.
+    for spectrum, other in ((asr, "Ω"), (plain, "Ω cm²")):
+        result = api.run_simple(spectrum, **FAST)
+        io.export_figure(figure, tmp_path / "fit.png", result, impedance_unit=other)
+        assert _exported_units(tmp_path / "fit.png") == [("simple", spectrum.impedance_unit)] * 2
+        assert io.export_metadata(result, impedance_unit=other)["impedance_unit"] == spectrum.impedance_unit
+
+
+@pytest.mark.parametrize("unit", ["Ohm", "kΩ", "mΩ cm²", "Ω cm^2", "", 1.0])
+def test_a_figure_export_refuses_a_unit_that_no_spectrum_records(tmp_path, unit):
+    from matplotlib.figure import Figure
+
+    with pytest.raises(ValueError, match="impedance_unit must be the impedance_unit of a spectrum"):
+        io.export_figure(Figure(), tmp_path / "raw.png", impedance_unit=unit)
+    assert not list(tmp_path.iterdir())
+
+
 def test_figure_export_embeds_the_metadata(simple_result, tmp_path):
     from matplotlib.figure import Figure
     from PIL import Image
@@ -843,9 +892,13 @@ def test_a_peak_item_of_a_batch_writes_the_peak_table_and_no_new_summary_column(
     table = result.peak_table()
     rows = read_table(folder / "drt_peaks.csv")
     assert rows[0] == list(table) and rows[3] == ["tau_s", "Gaussian_1", "Gaussian_2"]
-    np.testing.assert_array_equal(np.asarray(rows[1:3], dtype=float), np.column_stack(list(table.values())))
+    # The numeric columns, then the seed origin of each peak, last.
+    numbers = [column for name, column in table.items() if name != "seed_origin"]
+    np.testing.assert_array_equal(np.asarray([row[:-1] for row in rows[1:3]], dtype=float), np.column_stack(numbers))
+    assert [row[-1] for row in rows[1:3]] == table["seed_origin"].tolist()
     peaks = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))["diagnostics"]["peaks"]
     np.testing.assert_array_equal([peak["tau_peak_s"] for peak in peaks], table["tau_peak_s"])
+    assert [peak["seed_origin"] for peak in peaks] == table["seed_origin"].tolist()
     assert tuple(read_table(tmp_path / "batch_summary.csv")[0]) == batch.SUMMARY_COLUMNS
     _assert_table_bytes(folder / "drt_peaks.csv", byte_order_mark=True)
 
@@ -931,9 +984,12 @@ def test_batch_summary_appends_the_scalar_grid_state(boundary20_batch):
         "requested_lambda",
         "n_notes",
     )
-    # Appended: the columns before them keep their order.
-    assert batch.GRID_SUMMARY_COLUMNS == grid_columns == batch.SUMMARY_COLUMNS[-len(grid_columns) :]
-    assert batch.SUMMARY_COLUMNS[: -len(grid_columns)][-1] == "bayesian_warnings"
+    # Appended, then impedance_unit and the series terms after them: the columns before each keep their positions.
+    later = ("impedance_unit", "inductance_mode", "discarded_inductive_points", "relative_residual")
+    assert batch.SUMMARY_COLUMNS[-len(later) :] == later
+    end = -len(later)
+    assert batch.GRID_SUMMARY_COLUMNS == grid_columns == batch.SUMMARY_COLUMNS[end - len(grid_columns) : end]
+    assert batch.SUMMARY_COLUMNS[: end - len(grid_columns)][-1] == "bayesian_warnings"
     assert tuple(summary[0]) == batch.SUMMARY_COLUMNS
     for item, row, written in zip(result.items, rows, summary, strict=True):
         simple, comparison = item.result, item.result.grid_sensitivity
@@ -959,6 +1015,93 @@ def test_a_failed_item_leaves_the_grid_columns_empty(spectra, tmp_path):
     api.export_batch(api.run_batch(spectra[2], **FAST, **LEGACY_GRID), tmp_path / "out")
     [row] = _rows(tmp_path / "out" / "batch_summary.csv")
     assert row["status"] == "failed" and {row[key] for key in batch.GRID_SUMMARY_COLUMNS} == {""}
+
+
+def test_a_batch_item_records_the_unit_of_its_file_also_when_it_fails_after_reading(tmp_path):
+    asr = _unit_spectrum(tmp_path / "asr.csv", "Ohm cm2")
+    plain = _unit_spectrum(tmp_path / "plain.csv")
+    result = api.run_batch([asr, plain, tmp_path / "missing.csv"], **FAST)
+    assert [item.impedance_unit for item in result.items] == ["Ω cm²", "Ω", None]
+    api.export_batch(result, tmp_path / "out")
+    summary = _rows(tmp_path / "out" / "batch_summary.csv")
+    assert [row["impedance_unit"] for row in summary] == ["Ω cm²", "Ω", ""]
+    assert [row["status"] for row in summary] == ["succeeded", "succeeded", "failed"]
+    for name, unit in (("asr", "Ω cm²"), ("plain", "Ω")):
+        assert json.loads((tmp_path / "out" / name / "metadata.json").read_text("utf-8"))["impedance_unit"] == unit
+
+    # blocked-kf-1se needs 40 frequencies: the item fails on the spectrum it read, without a result.
+    failed = api.run_batch(asr, cv_type="blocked-kf-1se")
+    [item] = failed.items
+    assert item.status == "failed" and item.result is None and item.impedance_unit == "Ω cm²"
+    api.export_batch(failed, tmp_path / "failed")
+    assert json.loads((tmp_path / "failed" / "asr" / "metadata.json").read_text("utf-8"))["impedance_unit"] == "Ω cm²"
+    for table in ("batch_summary.csv", "failures.csv"):
+        [row] = _rows(tmp_path / "failed" / table)
+        assert row["impedance_unit"] == "Ω cm²"
+
+
+def _rc_file(path, unit, points):
+    """An RC spectrum of ``points`` frequencies as a CSV file whose header gives the impedance in ``unit``."""
+    frequencies = np.logspace(-1.0, 4.0, points)
+    impedance = 1.0 + 4.0 / (1.0 + 2j * np.pi * frequencies * 1e-2)
+    rows = "".join(f"{f},{z.real},{z.imag}\n" for f, z in zip(frequencies, impedance))
+    path.write_text(f"freq,Zreal ({unit}),Zimag ({unit})\n" + rows, encoding="utf-8")
+    return path
+
+
+def _assert_identical(first, second, where="result"):
+    """Every field of two results, recursively: arrays and floats bit for bit (NaN equal to NaN)."""
+    if dataclasses.is_dataclass(first) and not isinstance(first, type):
+        assert type(first) is type(second), where
+        for field in dataclasses.fields(first):
+            _assert_identical(getattr(first, field.name), getattr(second, field.name), f"{where}.{field.name}")
+    elif isinstance(first, dict):
+        assert first.keys() == second.keys(), where
+        for key in first:
+            _assert_identical(first[key], second[key], f"{where}[{key!r}]")
+    elif isinstance(first, (list, tuple)):
+        assert type(first) is type(second) and len(first) == len(second), where
+        for index, (a, b) in enumerate(zip(first, second)):
+            _assert_identical(a, b, f"{where}[{index}]")
+    elif isinstance(first, (np.ndarray, float, np.floating)):
+        assert np.array_equal(first, second, equal_nan=True), where
+    else:
+        assert first == second, where
+
+
+def test_a_batch_item_after_a_failed_item_keeps_its_unit_and_equals_the_same_file_run_alone(tmp_path):
+    """T2. Three items in three units: the first succeeds, the second is read and then fails, the third succeeds.
+    The third keeps the unit of its own file, and its result and its exported files are those of the same file
+    run alone, bit for bit."""
+    first = _rc_file(tmp_path / "first.csv", "Ohm cm2", 41)
+    failing = _rc_file(tmp_path / "failing.csv", "mOhm cm2", 30)  # blocked-kf-1se needs 40 frequencies
+    third = _rc_file(tmp_path / "third.csv", "kOhm", 41)  # converted to Ω by 1000
+    options = dict(cv_type="blocked-kf-1se")
+    trio = api.run_batch([first, failing, third], **options)
+    alone = api.run_batch([third], **options)
+    assert [item.status for item in trio.items] == ["succeeded", "failed", "succeeded"]
+    assert [item.impedance_unit for item in trio.items] == ["Ω cm²", "Ω cm²", "Ω"]
+    assert trio.items[2].result.impedance_unit == alone.items[0].result.impedance_unit == "Ω"
+    _assert_identical(trio.items[2].result, alone.items[0].result)
+
+    api.export_batch(trio, tmp_path / "trio")
+    api.export_batch(alone, tmp_path / "alone")
+    exported = sorted(path.name for path in (tmp_path / "alone" / "third").iterdir())
+    assert exported == sorted(path.name for path in (tmp_path / "trio" / "third").iterdir())
+    for name in exported:
+        trio_file, alone_file = tmp_path / "trio" / "third" / name, tmp_path / "alone" / "third" / name
+        if name == "metadata.json":  # the time of the export is the only difference
+            trio_metadata, alone_metadata = (json.loads(path.read_text("utf-8")) for path in (trio_file, alone_file))
+            for metadata in (trio_metadata, alone_metadata):
+                del metadata["timestamp"]
+            assert trio_metadata == alone_metadata and trio_metadata["impedance_unit"] == "Ω"
+        else:
+            assert trio_file.read_bytes() == alone_file.read_bytes(), name
+    [trio_row] = [row for row in _rows(tmp_path / "trio" / "batch_summary.csv") if row["input_file"] == str(third)]
+    [alone_row] = _rows(tmp_path / "alone" / "batch_summary.csv")
+    for row, folder in ((trio_row, "trio"), (alone_row, "alone")):  # each batch was exported to its own folder
+        assert row.pop("output_dir") == str(tmp_path / folder / "third")
+    assert trio_row == alone_row and trio_row["impedance_unit"] == "Ω"
 
 
 @pytest.mark.parametrize("method", ["bayesian", "peak"])
@@ -1642,3 +1785,116 @@ def test_module_cli_bayesian_run_writes_the_band_and_prints_the_summary(tmp_path
     assert "R-hat" in completed.stdout and "processed 1 file: 1 succeeded" in completed.stdout
     with open(tmp_path / "out" / "1ZARC" / "drt.csv", newline="") as handle:
         assert ["tau", "MAP", "Mean", "Upperbound", "Lowerbound"] in list(csv.reader(handle))
+
+
+def _inductive_zarc_file(tmp_path):
+    """The ZARC of the inductive-tail checks with 20 uH in series and 0.1 % seeded noise: 26 points have Z'' > 0."""
+    rng = np.random.default_rng(3)
+    freq = np.logspace(6.0, -2.0, 65)
+    z = 0.8 + 3.0 / (1.0 + (2j * np.pi * freq * 0.02) ** 0.8) + 2j * np.pi * freq * 20e-6
+    z = z + 1e-3 * np.abs(z) * (rng.standard_normal(freq.size) + 1j * rng.standard_normal(freq.size))
+    path = tmp_path / "zarc_20uH.csv"
+    np.savetxt(path, np.column_stack((freq, z.real, z.imag)), delimiter=",", header="freq,Zreal,Zimag", comments="")
+    return path
+
+
+@pytest.mark.parametrize("selection", ["fixed", "automatic"])
+def test_matched_runs_summarise_the_series_terms_as_their_metadata_records_them(tmp_path, selection):
+    # Only induct_used changes between the runs: the summary row of each gives its inductance mode, L, R_inf, lambda
+    # and relative residual, equal to its metadata.json, and only the run without L warns about the tail.
+    path = _inductive_zarc_file(tmp_path)
+    lambda_options = dict(cv_type="custom", reg_param=1e-3) if selection == "fixed" else dict(cv_type="mGCV")
+    rows = {}
+    for induct_used in (0, 1, 2):
+        # Without L, mGCV ends on the lower end of its interval, which it says.
+        allowed = (r"selected lambda=",) if induct_used == 0 and selection == "automatic" else ()
+        required = (r"inductive tail",) if induct_used == 0 else ()
+        with expected_warnings(*required, allowed=allowed):
+            result = api.run_batch([path], induct_used=induct_used, **lambda_options)
+        folder = tmp_path / f"{selection}_{induct_used}"
+        batch.export_batch(result, folder)
+        [row] = _rows(folder / "batch_summary.csv")
+        metadata = _strict_json(folder / "zarc_20uH" / "metadata.json")
+        diagnostics = metadata["diagnostics"]
+        assert (
+            row["inductance_mode"] == diagnostics["inductance_mode"] == ("excluded", "fitted", "discarded")[induct_used]
+        )
+        assert int(row["discarded_inductive_points"]) == diagnostics["discarded_inductive_points"]
+        for column, recorded in (
+            ("inductance", metadata["inductance"]),
+            ("resistance", metadata["resistance"]),
+            ("lambda", metadata["lambda"]),
+            ("relative_residual", diagnostics["relative_residual"]),
+        ):
+            assert float(row[column]) == recorded, column
+        assert any("inductive tail" in text for text in diagnostics["warnings"]) == (induct_used == 0)
+        assert ("inductive tail" in row["warnings"]) == (induct_used == 0)
+        rows[induct_used] = row
+    assert [int(rows[k]["discarded_inductive_points"]) for k in (0, 1, 2)] == [0, 0, 26]
+    assert float(rows[0]["inductance"]) == float(rows[2]["inductance"]) == 0.0
+    assert float(rows[1]["inductance"]) == pytest.approx(20e-6, rel=1e-3)
+    assert float(rows[0]["relative_residual"]) > 0.99 and float(rows[1]["relative_residual"]) < 0.005
+    # At a fixed lambda only L differs; automatic selection picks another lambda in each mode.
+    lambdas = {float(rows[k]["lambda"]) for k in (0, 1, 2)}
+    assert lambdas == ({1e-3} if selection == "fixed" else lambdas) and len(lambdas) == (
+        1 if selection == "fixed" else 3
+    )
+
+
+def test_a_bht_item_summarises_its_own_series_terms_as_its_metadata_records_them(tmp_path):
+    path = _inductive_zarc_file(tmp_path)
+    for induct_used, discarded in ((0, 0), (2, 26)):
+        result = api.run_batch([path], method="bht", induct_used=induct_used)
+        folder = tmp_path / f"bht_{induct_used}"
+        batch.export_batch(result, folder)
+        [row] = _rows(folder / "batch_summary.csv")
+        metadata = _strict_json(folder / "zarc_20uH" / "metadata.json")
+        diagnostics = metadata["diagnostics"]
+        # Every BHT run fits L_0; its lambda and relative residual are those of no ridge fit.
+        assert row["inductance_mode"] == diagnostics["inductance_mode"] == "fitted"
+        assert int(row["discarded_inductive_points"]) == diagnostics["discarded_inductive_points"] == discarded
+        assert float(row["inductance"]) == diagnostics["inductance"]
+        if not discarded:  # without the tail, L_0 rests on the points near the arc only
+            assert diagnostics["inductance"] == pytest.approx(20e-6, rel=1e-2)
+        assert float(row["resistance"]) == diagnostics["resistance"]
+        assert row["lambda"] == row["relative_residual"] == "" and diagnostics["relative_residual"] is None
+        assert metadata["resistance"] is None and metadata["inductance"] is None
+
+
+def _perturbed_tail_file(tmp_path):
+    """The reference example of the bound warning (2.5.4, U1), as a CSV file.
+
+    65 points with 20 uH in series, the second frequency 0.01 % below the first and its Z'' times 1.0002: the run
+    rule of 2.5.3 is silent on it.
+    """
+    freq = np.logspace(6.0, -2.0, 65)
+    freq[1] = 0.9999 * freq[0]
+    z = 0.8 + 3.0 / (1.0 + (2j * np.pi * freq * 0.02) ** 0.8) + 2j * np.pi * freq * 20e-6
+    z_imag = z.imag.copy()
+    z_imag[1] *= 1.0002
+    path = tmp_path / "perturbed_20uH.csv"
+    np.savetxt(path, np.column_stack((freq, z.real, z_imag)), delimiter=",", header="freq,Zreal,Zimag", comments="")
+    return path
+
+
+def test_a_batch_and_the_command_line_carry_the_bound_warning_and_keep_their_outcome(tmp_path):
+    # Regression (2.5.4, U1): the item, its metadata and its summary row carry the warning. The status, the exit code
+    # and the summary line are those of 2.5.3, as is the residual.
+    path = _perturbed_tail_file(tmp_path)
+    with expected_warnings(r"lower bound on its relative residual"):
+        result = api.run_batch([path], induct_used=0, cv_type="custom", reg_param=1e-3)
+    batch.export_batch(result, tmp_path / "api")
+    completed = _run_module(
+        "pyDRTtools", "batch", str(path), "--output-dir", str(tmp_path / "cli"),
+        "--induct-used", "0", "--cv-type", "custom", "--reg-param", "1e-3",
+        cwd=tmp_path,
+    )  # fmt: skip
+    assert completed.returncode == cli.EXIT_OK, completed.stderr
+    assert "processed 1 file: 1 succeeded" in completed.stdout
+    for folder in ("api", "cli"):
+        [row] = _rows(tmp_path / folder / "batch_summary.csv")
+        diagnostics = _strict_json(tmp_path / folder / "perturbed_20uH" / "metadata.json")["diagnostics"]
+        assert row["status"] == "succeeded" and row["error"] == ""
+        [message] = [text for text in diagnostics["warnings"] if "inductive tail" in text]
+        assert "lower bound on its relative residual" in message and message in row["warnings"]
+        assert float(row["relative_residual"]) == pytest.approx(0.995925, abs=5e-7)

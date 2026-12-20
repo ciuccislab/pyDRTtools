@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from functools import cache
 from pathlib import Path
 
@@ -10,7 +11,12 @@ from numpy.typing import ArrayLike
 
 from . import io as _io
 from .exceptions import EISInputError, OptionError
-from .options import DEFAULT_OUTPUT_TAU_DENSITY, _validate_tau_mode
+from .options import (
+    DEFAULT_OUTPUT_TAU_DENSITY,
+    MAX_COLLOCATION_NODES,
+    _validate_tau_mode,
+    collocation_size_problem,
+)
 from .run_warnings import warn, warn_in_run
 from .validation import _as_finite_1d_real_array, _input_error_message
 
@@ -26,16 +32,15 @@ def imaginary_sign_warning(Z_double_prime) -> str:
     return ""
 
 
-def collocation_tau(freq, extension=(0.0, 0.0), tau_mode="1/f") -> np.ndarray:
-    """Return the collocation relaxation times of ``freq``, continued past both ends of the measured grid.
+def _whole_steps(steps) -> int | float:
+    """``ceil(steps)`` as an int, or ``math.inf`` when ``steps`` is not finite."""
+    return math.ceil(steps) if math.isfinite(steps) else math.inf
 
-    ``tau_mode`` sets the measured nodes: ``"1/f"`` gives ``1/freq``, ``"1/(2pi f)"`` the characteristic
-    relaxation times ``1/(2 pi freq)`` (the aliases of :data:`pyDRTtools.options.TAU_MODE_ALIASES` are
-    accepted). ``extension`` is ``(fast, slow)`` in decades: the grid gains the smallest whole number of steps
-    of the mean log spacing of the nodes that covers ``fast`` below the fastest node and ``slow`` above the
-    slowest one. The order of ``freq`` is kept and the measured nodes are kept exactly; with ``"1/f"`` and
-    ``(0, 0)`` the result is ``np.divide(1.0, freq)``.
-    """
+
+def _collocation_steps(freq, extension, tau_mode):
+    """Return ``(tau, step, n_before, n_after)``: the measured nodes, the mean step of ``ln(tau)`` along the order of
+    ``freq`` and the whole steps that the extension adds before and after them. Only ``tau`` is an array; a count is
+    ``math.inf`` when the step is too small for a finite one."""
     tau_mode = _validate_tau_mode("tau_mode", tau_mode)
     try:
         if isinstance(extension, (str, bytes)):
@@ -51,17 +56,78 @@ def collocation_tau(freq, extension=(0.0, 0.0), tau_mode="1/f") -> np.ndarray:
         else:
             tau = np.divide(1.0, (2.0 * np.pi) * np.asarray(freq, dtype=float))
     if fast == 0.0 and slow == 0.0:
-        return tau
+        return tau, 0.0, 0, 0
     if tau.ndim != 1 or tau.size < 2:
         raise ValueError("Extending the collocation grid needs at least two frequencies.")
     # Mean step of ln(tau) along the order of freq: positive when tau ascends (freq descending).
     step = (np.log(tau[-1]) - np.log(tau[0])) / (tau.size - 1)
-    decades_per_step = abs(step) / np.log(10.0)
-    if not np.isfinite(step) or step == 0.0:
+    if not np.isfinite(step) or not (tau[0] > 0.0 and tau[-1] > 0.0) or tau[0] == tau[-1]:
         raise ValueError("Extending the collocation grid needs distinct, positive, finite frequencies.")
-    # The tolerance keeps an amount that is a whole number of steps from gaining one to roundoff.
-    n_fast, n_slow = (int(np.ceil(amount / decades_per_step - 1e-9)) for amount in (fast, slow))
+    decades_per_step = abs(step) / np.log(10.0)
+    # The tolerance keeps an amount that is a whole number of steps from gaining one to roundoff; a step too small
+    # to divide by leaves no finite count.
+    n_fast, n_slow = (
+        0 if amount == 0.0 else _whole_steps(amount / decades_per_step - 1e-9 if decades_per_step else math.inf)
+        for amount in (fast, slow)
+    )
     n_before, n_after = (n_fast, n_slow) if step > 0.0 else (n_slow, n_fast)
+    return tau, step, n_before, n_after
+
+
+def collocation_node_count(freq, extension=(0.0, 0.0), tau_mode="1/f") -> int | float:
+    """Return the number of nodes of :func:`collocation_tau` for the same arguments without building the grid.
+
+    The count is ``math.inf`` when the log spacing of ``freq`` is too small for a finite one.
+    """
+    tau, _, n_before, n_after = _collocation_steps(freq, extension, tau_mode)
+    return n_before + int(tau.size) + n_after
+
+
+def require_collocation_size(freq, extension=(0.0, 0.0), tau_mode="1/f") -> int:
+    """Return :func:`collocation_node_count`; raise ``EISInputError`` when it exceeds
+    :data:`~pyDRTtools.options.MAX_COLLOCATION_NODES`, before any grid or matrix is built.
+
+    The message gives the node count, the mean spacing in decades, the size of one dense matrix and a bounded
+    ``tau_grid``, and ``tau_extension=(0, 0)`` where the measured nodes alone are within the limit.
+    """
+    tau, step, n_before, n_after = _collocation_steps(freq, extension, tau_mode)
+    nodes = n_before + int(tau.size) + n_after
+    if nodes <= MAX_COLLOCATION_NODES:
+        return nodes
+    with np.errstate(divide="ignore", invalid="ignore"):
+        log_tau = np.log10(tau)
+    band = float(np.max(log_tau) - np.min(log_tau))
+    spacing = abs(step) / np.log(10.0) if any(extension) else band / (tau.size - 1)
+    if any(extension):
+        # The span of the refused grid: the measured window continued by the requested decades.
+        fast, slow = (float(amount) for amount in extension)
+        span = (float(np.min(log_tau)) - fast, float(np.max(log_tau)) + slow)
+        source = f"tau_extension={tuple(extension)!r} continues the {tau.size} nodes of tau_mode={tau_mode!r}"
+    else:
+        span = (float(np.min(log_tau)), float(np.max(log_tau)))
+        source = f"tau_mode={tau_mode!r} puts one node at each of the {tau.size:,} frequencies"
+    alternative = "or tau_extension=(0, 0) to keep the measured nodes" if tau.size <= MAX_COLLOCATION_NODES else ""
+    problem = collocation_size_problem(nodes, spacing, span, source=source, alternative=alternative, band=band)
+    raise EISInputError(problem, details={"collocation_nodes": nodes})
+
+
+def collocation_tau(freq, extension=(0.0, 0.0), tau_mode="1/f") -> np.ndarray:
+    """Return the collocation relaxation times of ``freq``, continued past both ends of the measured grid.
+
+    ``tau_mode`` sets the measured nodes: ``"1/f"`` gives ``1/freq``, ``"1/(2pi f)"`` the characteristic
+    relaxation times ``1/(2 pi freq)`` (the aliases of :data:`pyDRTtools.options.TAU_MODE_ALIASES` are
+    accepted). ``extension`` is ``(fast, slow)`` in decades: the grid gains the smallest whole number of steps
+    of the mean log spacing of the nodes that covers ``fast`` below the fastest node and ``slow`` above the
+    slowest one. The order of ``freq`` is kept and the measured nodes are kept exactly; with ``"1/f"`` and
+    ``(0, 0)`` the result is ``np.divide(1.0, freq)``.
+
+    An extension that would give more than :data:`~pyDRTtools.options.MAX_COLLOCATION_NODES` nodes, as closely
+    spaced frequencies do, raises ``EISInputError`` (:func:`require_collocation_size`) before the grid is built.
+    """
+    tau, step, n_before, n_after = _collocation_steps(freq, extension, tau_mode)
+    if n_before == n_after == 0:
+        return tau
+    require_collocation_size(freq, extension, tau_mode)
     before = tau[0] * np.exp(-step * np.arange(n_before, 0, -1))
     after = tau[-1] * np.exp(step * np.arange(1, n_after + 1))
     return np.concatenate((before, tau, after))
@@ -70,9 +136,14 @@ def collocation_tau(freq, extension=(0.0, 0.0), tau_mode="1/f") -> np.ndarray:
 def resolve_collocation_tau(entry, options) -> np.ndarray:
     """Return the collocation grid of a run: ``options.tau_grid`` when set, the nodes of ``options.tau_mode``
     extended by ``options.tau_extension`` when either differs from the legacy grid (``"1/f"``, ``(0, 0)``), else
-    ``entry.tau``, the measured grid ``1/f``."""
+    ``entry.tau``, the measured grid ``1/f``.
+
+    A grid of more than :data:`~pyDRTtools.options.MAX_COLLOCATION_NODES` nodes raises ``EISInputError``
+    (:func:`require_collocation_size`) before it is built; options refuse such a ``tau_grid`` already.
+    """
     if options.tau_grid is not None:
         return np.asarray(options.tau_grid, dtype=float)
+    require_collocation_size(entry.freq, options.tau_extension, options.tau_mode)
     if options.tau_mode != "1/f" or any(options.tau_extension):
         return collocation_tau(entry.freq, options.tau_extension, options.tau_mode)
     return entry.tau
@@ -288,7 +359,7 @@ class EIS_object:
     @classmethod
     def from_file(cls, filename: str | Path, *, imaginary: str | None = None) -> EIS_object:
         """
-        Create an EIS_object from a csv or txt file with columns freq, Z', Z''.
+        Create an EIS_object from a csv, txt or z file with columns freq, Z', Z''.
 
         CSV files with recognized headers are read by column name, including
         common pandas exports that include a leading unnamed index column.
@@ -318,6 +389,16 @@ class EIS_object:
         in "-Z''" or "negative_Z_double_prime") says that the column stores
         -Z''. A TXT header split at spaces cannot hold a space inside a name.
 
+        A .z file (suffix in any case) written by Scribner's ZPlot, recognized
+        by its comment block that ends at "End Comments", its column header
+        "Freq(Hz) Ampl Bias Time(Sec) Z'(a) Z''(b) GD Err Range" or a first
+        line that starts with "ZPlot", is read with its columns found by name
+        in that header, separated by tabs, commas or blanks; without a column
+        header, at the positions of that layout (Z'(a) and Z''(b), the signed
+        Z'' in Ohm, are the fifth and sixth columns). Any other .z file is read
+        as a TXT file, and without a header it must have exactly three columns:
+        more unlabelled columns raise EISInputError.
+
         Frequencies must be unique. Rows in no monotonic order, as in a
         file of several sweeps, are sorted by descending frequency in memory;
         the file is never modified, and ascending or descending rows keep
@@ -340,14 +421,14 @@ class EIS_object:
         path = _io.normalize_filesystem_path(filename)
         filename_text = str(path)
         suffix = path.suffix.lower()
-        if suffix not in (".csv", ".txt"):
+        readers = {".csv": _io._read_csv_eis_columns, ".txt": _io._read_txt_eis_columns, ".z": _io._read_z_eis_columns}
+        if suffix not in readers:
             raise EISInputError(
-                f"Unsupported file format for '{filename_text}' (detected suffix {suffix!r}); expected a .csv or .txt file."
+                f"Unsupported file format for '{filename_text}' (detected suffix {suffix!r}); "
+                "expected a .csv, .txt or .z file."
             )
         try:
-            *columns, negative_cell, unit, unit_warning = (
-                _io._read_csv_eis_columns(path) if suffix == ".csv" else _io._read_txt_eis_columns(path)
-            )
+            *columns, negative_cell, unit, unit_warning = readers[suffix](path)
         except UnicodeDecodeError as exc:
             raise EISInputError(f"Could not read '{filename_text}' as text: {exc}.") from None
         except ValueError as exc:
