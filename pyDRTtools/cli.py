@@ -17,7 +17,7 @@ from .options import (
     CV_TYPE_OPTIONS,
     DATA_USED_OPTIONS,
     DERIVATIVE_OPTIONS,
-    MAX_CUSTOM_TAU_NODES,
+    MAX_COLLOCATION_NODES,
     MAX_TAU_EXTENSION_DECADES,
     SHAPE_CONTROL_OPTIONS,
     TAU_MODE_OPTIONS,
@@ -111,11 +111,11 @@ def _log_tau_grid(tau_min, tau_max, count):
     """The ``--tau-grid`` timescales: ``count`` log-spaced values from ``tau_min`` to ``tau_max``; the three
     numbers are checked before ``count`` is converted to an integer."""
     finite = all(np.isfinite(value) for value in (tau_min, tau_max, count))
-    whole = finite and count == math.floor(count) and 2 <= count <= MAX_CUSTOM_TAU_NODES
+    whole = finite and count == math.floor(count) and 2 <= count <= MAX_COLLOCATION_NODES
     if not (whole and tau_min > 0.0 and tau_max > 0.0 and tau_min != tau_max):
         raise OptionError(
             "--tau-grid needs two distinct positive finite timescales and a whole number N from 2 to "
-            f"{MAX_CUSTOM_TAU_NODES} of points; got {tau_min:g} {tau_max:g} {count:g}."
+            f"{MAX_COLLOCATION_NODES} of points; got {tau_min:g} {tau_max:g} {count:g}."
         )
     return tuple(np.geomspace(tau_min, tau_max, int(count)))
 
@@ -129,7 +129,9 @@ def _build_parser():
     parser.add_argument("--about", action="store_true", help="print package, Python and dependency versions and exit")
     subparsers = parser.add_subparsers(dest="command")
     batch = subparsers.add_parser("batch", help="run a headless Simple or Bayesian workflow on several EIS files")
-    batch.add_argument("inputs", nargs="+", metavar="INPUT", help="input .csv or .txt EIS file, or a pattern (*.csv)")
+    batch.add_argument(
+        "inputs", nargs="+", metavar="INPUT", help="input .csv, .txt or .z EIS file, or a pattern (*.csv)"
+    )
     batch.add_argument("--output-dir", required=True, help="directory receiving one folder per input")
     batch.add_argument("--method", choices=("simple", "bayesian"), default="simple", help="workflow (default: simple)")
     batch.add_argument(
@@ -157,7 +159,7 @@ def _build_parser():
         type=float,
         nargs=3,
         metavar=("TAU_MIN", "TAU_MAX", "N"),
-        help=f"custom collocation grid of N (2 to {MAX_CUSTOM_TAU_NODES}) log-spaced timescales from TAU_MIN to TAU_MAX "
+        help=f"custom collocation grid of N (2 to {MAX_COLLOCATION_NODES}) log-spaced timescales from TAU_MIN to TAU_MAX "
         "seconds, "
         "instead of the --tau-mode grid tau = 1/f or 1/(2pi f); not with --tau-mode '1/(2pi f)' or a nonzero "
         "--tau-extension given beside it",
@@ -340,7 +342,7 @@ def _run_batch(args):
     for item in result.items:
         ridge = getattr(item.result, "ridge", None)
         if ridge is not None:
-            print(f"{item.input}: {ridge.lambda_selection.describe()}", flush=True)
+            print(f"{item.input}: {ridge.lambda_summary()}", flush=True)
         if args.method == "bayesian" and item.result is not None:
             # The summary line; the warnings that follow it in the message are printed below with the file name.
             print(f"{item.input}: {item.result.message.splitlines()[0]}", flush=True)

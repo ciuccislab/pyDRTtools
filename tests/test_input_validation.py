@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 import pytest
-from conftest import EXAMPLE, ROOT, run_python
+from conftest import EXAMPLE, ROOT, expected_warnings, run_python
 
 from pyDRTtools import api, rbf_kernels, ridge_core, simple_run
 from pyDRTtools.exceptions import CancelledByCallback, EISInputError, OptionError
@@ -531,6 +531,25 @@ def test_load_eis_file_reads_supported_delimiters(tmp_path, content, imaginary):
 def test_load_eis_file_rejects_invalid_csv(tmp_path, content):
     with pytest.raises(EISInputError):
         api.load_eis_file(_write(tmp_path / "input.csv", content))
+
+
+@pytest.mark.parametrize("separator", [",", ";", "\t"])
+@pytest.mark.parametrize("header", ["frequency{0}real{0}imag\n", ""])
+def test_rows_that_all_end_in_a_delimiter_load_as_with_the_delimiter_on_the_first_row_too(tmp_path, separator, header):
+    # A spreadsheet export that ends every data row in a delimiter but not its first row (N6).
+    rows = _rows(separator).replace("\n", f"{separator}\n")
+    text = header.format(separator) + rows if header else rows.replace(f"{separator}\n", "\n", 1)
+    _check_entry(api.load_eis_file(_write(tmp_path / "input.csv", text)))
+
+
+@pytest.mark.parametrize("delimiter", ["0", "a", "x", "e", "+", "-", "."])
+def test_a_digit_a_letter_a_sign_or_a_decimal_point_is_never_a_delimiter(tmp_path, delimiter):
+    # Lines of one token that the sniffer would split at a character of a number or a word (N7).
+    rows = [f"{k + 1}{delimiter}{k + 2}{delimiter}{k + 3}" for k in range(1, 10)]
+    if delimiter == "0":
+        rows = ["10203", "40506", "70809", "20104", "50607"]  # one column of digits, split at the zeros
+    with pytest.raises(EISInputError):
+        api.load_eis_file(_write(tmp_path / "input.csv", "\n".join(rows) + "\n"))
 
 
 @pytest.mark.parametrize("separator", [",", ";"])
@@ -1273,9 +1292,14 @@ def test_a_leading_tilde_is_the_home_folder_of_inputs_and_exports(tmp_path, monk
     _write(tmp_path / "data.csv", _rows())
     fixed = dict(rbf_type="PWL", cv_type="custom")
     np.testing.assert_array_equal(api.load_eis_file("~/data.csv").freq, FREQ)
-    result = api.run_simple("~/data.csv", **fixed)
+    # The six points peak at 1/(2 pi f_max), in the run and in the batch item.
+    band_limit = r"^The DRT peaks at the fast limit of the measured band, 1/\(2 pi f_max\) = 1\.59e-06 s"
+    with expected_warnings(band_limit):
+        result = api.run_simple("~/data.csv", **fixed)
     export_drt(result, "~/drt.csv")
-    api.export_batch(api.run_batch(["~/data.csv"], **fixed), "~/batch")
+    with expected_warnings(band_limit):
+        batch = api.run_batch(["~/data.csv"], **fixed)
+    api.export_batch(batch, "~/batch")
     for written in ("drt.csv", "drt.csv.metadata.json", "batch/batch_summary.csv", "batch/data/drt.csv"):
         assert (tmp_path / written).is_file(), written
 

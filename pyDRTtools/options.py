@@ -141,11 +141,52 @@ DEFAULT_MAX_BOUNCES = 10_000
 MIN_RETAINED_DRAWS = 6
 # The most decades by which tau_extension may continue the collocation grid of tau_mode past either end.
 MAX_TAU_EXTENSION_DECADES = 10.0
-# The most nodes of a Custom range of the GUI or a --tau-grid of the command line, as in MATLAB DRTtools; a tau_grid
-# array passed to the functions is not limited.
-MAX_CUSTOM_TAU_NODES = 2000
+# The most nodes of any collocation grid: the grid that tau_mode and tau_extension make of a spectrum, the measured
+# grid, a tau_grid, a Custom range of the GUI and a --tau-grid of the command line (the Custom range limit of MATLAB
+# DRTtools). A run holds several dense matrices of this order and factorizes them in a time that grows with the cube
+# of the count: a Simple run with automatic lambda takes about 30 s at 2000 nodes and 100 s at 3000 on a desktop.
+MAX_COLLOCATION_NODES = 2000
+# The points per decade of the bounded tau_grid that a refused grid proposes, those of the GUI's Custom range default.
+SUGGESTED_TAU_POINTS_PER_DECADE = 10
+# A measured band narrower than this many decades limits what any grid can resolve; a refusal says so.
+NARROW_BAND_DECADES = 1.0
 # The most Gaussian components of a peak fit; each has three parameters, so it also needs three frequencies.
 MAX_PEAKS = 10
+
+
+def collocation_size_problem(nodes, spacing, log_tau_range, *, source="", alternative="", band=None) -> str:
+    """Return ``""`` for a collocation grid of at most :data:`MAX_COLLOCATION_NODES` nodes, else why it is refused.
+
+    The text gives ``nodes`` (an int, or ``math.inf`` when the spacing is too small to count them), the mean
+    ``spacing`` in decades and ``source``, where the grid comes from, the size of one dense float64 matrix of the fit,
+    ``8 (nodes + 2)**2`` bytes, a bounded ``tau_grid`` over ``log_tau_range`` (log10 of the end times in s) and
+    ``alternative``; with ``band``, the width in decades of a measured band narrower than :data:`NARROW_BAND_DECADES`,
+    it adds that such a band limits the DRT whatever the grid.
+    """
+    if nodes <= MAX_COLLOCATION_NODES:
+        return ""
+    if math.isfinite(nodes):
+        count, size = f"{nodes:,} nodes", 8.0 * (nodes + 2) ** 2
+        memory = f"{size / 2**30:.3g} GiB" if size >= 2**30 else f"{size / 2**20:.3g} MiB"
+        memory = f"one dense matrix of the fit would take {memory}"
+    else:
+        count, memory = "more nodes than a float can count", "its dense matrices would not fit in any memory"
+    low, high = log_tau_range
+    points = min(MAX_COLLOCATION_NODES, max(2, math.ceil((high - low) * SUGGESTED_TAU_POINTS_PER_DECADE) + 1))
+    text = (
+        f"The collocation grid would have {count} at a mean spacing of {spacing:.3g} decades"
+        f"{f' ({source})' if source else ''}, above the limit of "
+        f"{MAX_COLLOCATION_NODES} (MAX_COLLOCATION_NODES): {memory}; a fit holds several and factorizes them in a "
+        "time that grows with the cube of the count. Nothing was computed. Collocate on a bounded grid instead, such "
+        f"as tau_grid=np.logspace({low:.4g}, {high:.4g}, {points}) over the same span"
+    )
+    text += f", {alternative}." if alternative else "."
+    if band is not None and band < NARROW_BAND_DECADES:
+        text += (
+            " A smaller grid makes the fit feasible, but the measured band spans only "
+            f"{band:.3g} decades, and that still limits what the DRT can resolve."
+        )
+    return text
 
 
 def data_parts(data_used, real, imag) -> tuple:
@@ -224,7 +265,8 @@ def _validate_tau_extension(name, value) -> tuple[float, float]:
 
 
 def _validate_tau_grid(name, value) -> tuple[float, ...]:
-    """Return a custom collocation grid: at least two finite, positive, strictly monotonic timescales."""
+    """Return a custom collocation grid: from two to :data:`MAX_COLLOCATION_NODES` finite, positive, strictly
+    monotonic timescales."""
     if isinstance(value, (str, bytes)):
         raise ValueError(f"{name} must be a sequence of timescales; got {value!r}.")
     try:
@@ -240,6 +282,12 @@ def _validate_tau_grid(name, value) -> tuple[float, ...]:
     spacing = np.diff(grid)
     if not (np.all(spacing > 0.0) or np.all(spacing < 0.0)):
         raise ValueError(f"{name} must be strictly monotonic (ascending or descending).")
+    ends = np.log10([grid.min(), grid.max()])
+    spacing = (ends[1] - ends[0]) / (grid.size - 1)
+    if problem := collocation_size_problem(
+        grid.size, spacing, tuple(ends), source=f"the {grid.size:,} timescales of {name}"
+    ):
+        raise ValueError(f"{name}: {problem}")
     return tuple(float(tau) for tau in grid)
 
 
@@ -529,10 +577,11 @@ class RidgeOptions(_Options):
     fallback_on_boundary : {"auto", True, False}, default="auto"
         What happens when ``"GCV"``, ``"mGCV"``, ``"rGCV"`` or ``"kf"`` clip
         onto the lower end of ``lambda_interval``. ``"auto"`` switches to
-        ``"blocked-kf-1se"`` when blocked validation finds a strictly larger
-        lambda (as on measured spectra with an inductive or diffusion
-        mismatch), and keeps the lower-end lambda when blocked validation
-        sits at the lower end as well (as on noise-free spectra), or when its
+        ``"blocked-kf-1se"`` when blocked validation finds a lambda that is
+        not smaller (as on measured spectra with an inductive or diffusion
+        mismatch; a selection of the lower end itself counts), and keeps the
+        lower-end lambda when blocked validation follows its widened grid
+        below it (as on noise-free spectra), or when its
         lambda lies on the upper end of its widened grid or above
         ``lambda_interval`` (its held-out loss is flat, as when the
         collocation grid stops short of a process), with a warning. On the
@@ -566,11 +615,15 @@ class RidgeOptions(_Options):
         covers each amount). ``(0, 0)`` keeps the grid at the measured
         nodes; the default carries the ``1/(2pi f)`` grid as far toward slow
         times as the legacy grid ``1/f`` reaches. Each entry is at most
-        ``MAX_TAU_EXTENSION_DECADES`` (10).
+        ``MAX_TAU_EXTENSION_DECADES`` (10). A run whose grid would have more
+        than ``MAX_COLLOCATION_NODES`` (2000) nodes, as a band of closely
+        spaced frequencies gives, raises ``EISInputError`` before anything is
+        built; the grid is never coarsened.
     tau_grid : tuple of float, optional
         Custom collocation grid: at least two finite, positive, strictly
         monotonic timescales (three with ``rbf_type="PWL"`` and
-        ``der_used="2nd order"``), used instead of the grid of ``tau_mode``;
+        ``der_used="2nd order"``) and at most ``MAX_COLLOCATION_NODES``
+        (2000), used instead of the grid of ``tau_mode``;
         it may have more or fewer points than the spectrum has frequencies.
         ``None`` (default) keeps the grid of ``tau_mode``. It replaces the
         nodes of ``tau_mode`` and the default ``tau_extension``, which are
@@ -582,7 +635,9 @@ class RidgeOptions(_Options):
         continued by one decade on each side, and warn when the refit moves
         resistance past the fast end (``SimpleResult.grid_sensitivity``). It
         costs one more assembly and solve; ``False`` skips it. It does not
-        apply to a custom ``tau_grid``.
+        apply to a custom ``tau_grid``, and it is skipped, with a note, when
+        the continued grid would have more than ``MAX_COLLOCATION_NODES``
+        nodes.
 
     Raises
     ------

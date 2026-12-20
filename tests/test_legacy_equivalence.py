@@ -126,7 +126,7 @@ def _assert_band_agrees(lower, upper, lower_se, upper_se):
 
 
 @pytest.mark.slow
-def test_hmc_band_matches_legacy_hmc():
+def test_hmc_band_matches_legacy_hmc(worker_startup_error):
     with warnings.catch_warnings():
         warnings.simplefilter("error", RuntimeWarning)
         # The reference sampler never caps the reflections of a trajectory; the default cap would reject a quarter here.
@@ -137,7 +137,7 @@ def test_hmc_band_matches_legacy_hmc():
             burn_in=BURN_IN,
             n_chains=4,
             seed=7,
-            parallel=True,
+            parallel=worker_startup_error is None,  # the same draws either way; workers only make it faster
             max_bounces_per_trajectory=20_000,
             **LEGACY_GRID,
         )

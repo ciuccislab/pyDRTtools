@@ -3,6 +3,7 @@
 import re
 import tomllib
 
+import pytest
 from conftest import ROOT, run_python
 
 CHECK = "import sys, pyDRTtools; print(sorted(m for m in ('PyQt5', 'matplotlib') if m in sys.modules))"
@@ -21,6 +22,10 @@ def test_a_fresh_interpreter_imports_this_checkout_from_any_working_directory(tm
     assert result.stdout.strip() == version.group(1)
 
 
+@pytest.mark.skipif(
+    not (ROOT / ".github" / "minimum-constraints.txt").exists(),
+    reason="the shared copy has no .github; the constraints of the CI job minimum-versions exist only in the repository",
+)
 def test_minimum_constraints_pin_every_lower_bound_of_pyproject():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     requirements = project["dependencies"] + project["optional-dependencies"]["test"]

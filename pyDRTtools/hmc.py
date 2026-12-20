@@ -47,6 +47,11 @@ MIXING_CHECK_AFTER = 100
 MIXING_MIN_MOVES = 5
 
 
+def minimum_moves(trajectories):
+    """Number of moves the mixing check requires, including for a short chain."""
+    return max(1, math.ceil(MIXING_MIN_MOVES * trajectories / MIXING_CHECK_AFTER))
+
+
 class HMCSamplingError(SolverError):
     """The exact HMC sampler failed."""
 
@@ -54,16 +59,17 @@ class HMCSamplingError(SolverError):
 class HMCStuckError(HMCSamplingError):
     """The first ``trajectories`` trajectories were all rejected, at the shortest trajectory time warmup allows."""
 
-    def __init__(self, trajectories, max_bounces):
+    def __init__(self, trajectories, max_bounces, capped=0):
         super().__init__(
             f"The first {trajectories} HMC trajectories were all rejected: each needed more than {max_bounces} "
             "reflections or was carried through a wall by roundoff."
         )
         self.trajectories, self.max_bounces = trajectories, max_bounces
+        self.capped = capped
 
     def __reduce__(self):
         # Rebuild from the attributes so the error survives a worker process.
-        return type(self), (self.trajectories, self.max_bounces)
+        return type(self), (self.trajectories, self.max_bounces, self.capped)
 
 
 class HMCMixingError(HMCStuckError):
@@ -165,7 +171,7 @@ def generate_tmg(
     trajectory_time : float, default=pi/2
         Travel time of each trajectory; warmup may shorten it (``burn_in``).
         With ``random_time`` it is the upper end of the drawn times.
-    max_bounces : int, default=5000
+    max_bounces : int, default=10000
         Reflections allowed per trajectory. A trajectory needing more, or one
         that roundoff carries through a wall, is rejected and the current state
         is stored again. The reflection count is invariant under time reversal,
@@ -246,7 +252,7 @@ def generate_tmg(
     T = float(trajectory_time)
     # The mixing check looks at the first MIXING_CHECK_AFTER trajectories, or at all of a shorter chain.
     check_at = min(MIXING_CHECK_AFTER, int(L))
-    min_moves = max(1, math.ceil(MIXING_MIN_MOVES * check_at / MIXING_CHECK_AFTER))
+    min_moves = minimum_moves(check_at)
     # Consecutive rejections since the last acceptance or change of T.
     rejected = 0
     if random_time not in (False, True, "auto"):
@@ -281,7 +287,7 @@ def generate_tmg(
         if adaptable and rejected == ADAPT_AFTER:
             T, rejected = max(0.5 * T, MIN_TRAJECTORY_TIME), 0
         elif not adaptable and stuck_after is not None and stats["accepted"] == 0 and rejected >= stuck_after:
-            raise HMCStuckError(i + 1, max_bounces)
+            raise HMCStuckError(i + 1, max_bounces, stats["capped"])
         if mixing_check and i + 1 == check_at and (2 * stats["capped"] > check_at or stats["accepted"] < min_moves):
             raise HMCMixingError(i + 1, max_bounces, stats["capped"], stats["accepted"])
     stats["trajectory_time"], stats["random_time"] = T, drawn

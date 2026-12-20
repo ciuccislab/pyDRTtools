@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from conftest import EXAMPLE, ROOT, expected_warnings, read_table
+from conftest import EXAMPLE, ROOT, broad_overlapping_zarcs, expected_warnings, read_table
 
 from pyDRTtools import api, peak_analysis, peak_run, simple_run
 from pyDRTtools import io as pio
@@ -439,9 +439,90 @@ def test_frequency_ordered_separate_fits_are_seeded_on_the_drt_maxima_in_tau_ord
     on_maxima = [k for k, c in enumerate(candidates) if c.index in {s.index for s in seeds}]
     assert on_maxima == drt_maxima
     assert (sentence in shown) == bool(on_residual)
+    # The peak table keeps what the warning counts, peak by peak.
+    origins = result.peak_table()["seed_origin"].tolist()
+    assert origins.count("drt_maximum") == n_peaks - on_residual and origins.count("residual") == on_residual
     if policy == "low_frequency_first" and n_peaks == 4:
         np.testing.assert_allclose(np.exp(result.component_centers_log_tau), [0.081, 1.13, 9.9, 84.0], rtol=0.02)
         assert result.relative_l2_error < 0.2
+
+
+# The band-limit warning of the ridge run of broad_overlapping_zarcs: its DRT peaks at 1.67e-7 s, at 1/(2 pi f_max).
+BROAD_EDGE = r"The DRT peaks at the fast limit of the measured band, 1/\(2 pi f_max\) = 1\.59e-07 s"
+
+
+def test_the_peak_table_and_the_sidecar_record_where_each_peak_was_seeded(tmp_path):
+    # broad_overlapping_zarcs: the ridge DRT has two maxima that pass the thresholds (the edge bump at 1.67e-7 s and
+    # the broad maximum near 1 ms). Three components from the fast end take both, then the residual; the separate fit
+    # leaves 41 % of the DRT unexplained.
+    sentence = "3 peaks requested: 2 seeded on DRT maxima, 1 on the largest positive residual."
+    with expected_warnings(re.escape(sentence), BROAD_EDGE, POOR_FIT):
+        result = api.run_peak_analysis(
+            broad_overlapping_zarcs(),
+            cv_type="custom",
+            reg_param=1e-3,
+            N_peaks=3,
+            peak_method="separate",
+            selection_policy="high_frequency_first",
+        )
+    assert len(result.candidates) == 2
+    origins = ["drt_maximum", "drt_maximum", "residual"]
+    table = result.peak_table()
+    assert list(table)[-1] == "seed_origin" and table["seed_origin"].tolist() == origins
+    np.testing.assert_allclose(table["tau_peak_s"], [3.21e-7, 4.82e-3, 1.4], rtol=0.01)
+    # The sidecar, built and written, and the companion table of an export, read back.
+    assert [peak["seed_origin"] for peak in pio.export_metadata(result)["diagnostics"]["peaks"]] == origins
+    pio.export_drt(result, tmp_path / "fit.csv")
+    sidecar = json.loads((tmp_path / "fit.csv.metadata.json").read_text(encoding="utf-8"))
+    assert [peak["seed_origin"] for peak in sidecar["diagnostics"]["peaks"]] == origins
+    rows = read_table(tmp_path / "fit_peaks.csv")
+    assert rows[0] == list(table) and [row[-1] for row in rows[1:4]] == origins
+    np.testing.assert_array_equal(np.asarray([row[:-1] for row in rows[1:4]], dtype=float)[:, 4], table["tau_peak_s"])
+
+
+def test_a_close_fit_of_two_gaussians_does_not_separate_broad_overlapping_processes():
+    # The audit's D01 example: two Gaussians reproduce the ridge DRT of 30 Ohm at 1 ms and 15 Ohm at 1 s (phi = 0.4)
+    # within 4.87 %, yet put 6.59 and 38.50 Ohm at 0.544 ms and 17.95 ms. The relative L2 error is measured against
+    # the ridge DRT; only the slower component started on a maximum of that DRT.
+    with expected_warnings(BROAD_EDGE):
+        result = api.run_peak_analysis(broad_overlapping_zarcs(), cv_type="custom", reg_param=1e-3, N_peaks=2)
+    table = result.peak_table()
+    assert result.relative_l2_error == pytest.approx(0.0487, abs=5e-5)
+    assert result.relative_l2_error == pytest.approx(
+        np.linalg.norm(result.gamma_fit_tot - result.simple.gamma) / np.linalg.norm(result.simple.gamma), rel=1e-12
+    )
+    np.testing.assert_allclose(table["tau_peak_s"], [0.544e-3, 17.95e-3], rtol=1e-3)
+    np.testing.assert_allclose(table["peak_area_ohm"], [6.59, 38.50], rtol=1e-3)
+    assert table["seed_origin"].tolist() == ["residual", "drt_maximum"]
+
+
+def _two_separated_zarcs():
+    freq = np.logspace(5, -3, 81)
+    z = 10 + 50 / (1 + (2j * np.pi * freq * 1e-3) ** 0.9) + 30 / (1 + (2j * np.pi * freq * 1.0) ** 0.9)
+    return api.EIS_object(freq, z.real, z.imag)
+
+
+@pytest.mark.parametrize(
+    ("policy", "relative_l2_error"),
+    [("most_prominent", 0.0555249), ("low_frequency_first", 0.79655), ("high_frequency_first", 0.515926)],
+)
+def test_a_sequential_separate_fit_can_leave_a_large_residual_that_its_error_and_warning_report(
+    policy, relative_l2_error
+):
+    # Characterization (N8): 50 Ohm at 1 ms and 30 Ohm at 1 s. Three separate peaks fitted one after the other from
+    # the slowest or the fastest maximum on leave 80 % and 52 % of the ridge DRT unexplained; the default selection
+    # fits it within 5.6 %. The method, not the code: only the error and the generic warning say so.
+    poor = [POOR_FIT] if relative_l2_error > 0.25 else []
+    with expected_warnings(*poor):
+        result = api.run_peak_analysis(
+            _two_separated_zarcs(),
+            cv_type="custom",
+            reg_param=1e-3,
+            peak_method="separate",
+            selection_policy=policy,
+            N_peaks=3,
+        )
+    assert result.relative_l2_error == pytest.approx(relative_l2_error, rel=1e-3)
 
 
 @pytest.mark.parametrize(
@@ -603,7 +684,9 @@ def test_the_peak_count_limit_counts_the_frequencies_left_by_the_inductive_disca
     for induct_used, N_peaks in ((2, 9), (1, 10)):
         with pytest.raises(_RidgeRunReached):
             api.run_peak_analysis(entry, N_peaks=N_peaks, induct_used=induct_used)
-    assert calls == [27, 31]
+    # The ridge run gets the measured spectrum both times: with induct_used=2 it discards the same four points itself
+    # and records how many.
+    assert calls == [31, 31]
 
 
 def test_more_peaks_than_positive_residual_raises_after_the_last_useful_fit(monkeypatch):
@@ -667,6 +750,7 @@ PEAK_TABLE_HEADER = [
     "tau_peak_s",
     "characteristic_frequency_peak_hz",
     "peak_area_ohm",
+    "seed_origin",
 ]
 
 
@@ -690,6 +774,8 @@ def test_the_peak_table_lists_the_fitted_peaks_by_increasing_tau(example_peaks):
     np.testing.assert_array_equal(height, example_peaks.component_amplitudes)
     np.testing.assert_array_equal(sigma, example_peaks.component_widths_log_tau)
     np.testing.assert_allclose(table["peak_area_ohm"], height * sigma * np.sqrt(2 * np.pi), rtol=1e-15)
+    # The 0.1 s peak started on the tallest maximum of the DRT, the 1.62 s peak on the residual it left.
+    assert table["seed_origin"].tolist() == ["drt_maximum", "residual"]
 
 
 def test_the_drt_export_writes_the_peak_table_above_the_curves_and_into_the_metadata(example_peaks, tmp_path):
@@ -697,8 +783,9 @@ def test_the_drt_export_writes_the_peak_table_above_the_curves_and_into_the_meta
     table = example_peaks.peak_table()
     rows = read_table(tmp_path / "peak_drt_peaks.csv")
     assert rows[0] == PEAK_TABLE_HEADER
-    np.testing.assert_array_equal(np.asarray(rows[1:3], dtype=float), np.column_stack(list(table.values())))
-    assert [row[0] for row in rows[1:3]] == ["1", "2"]
+    numbers = [column for name, column in table.items() if name != "seed_origin"]
+    np.testing.assert_array_equal(np.asarray([row[:-1] for row in rows[1:3]], dtype=float), np.column_stack(numbers))
+    assert [row[0] for row in rows[1:3]] == ["1", "2"] and [row[-1] for row in rows[1:3]] == ["drt_maximum", "residual"]
     # An empty line, then the curves, read back bit-exact.
     lines = (tmp_path / "peak_drt_peaks.csv").read_text(encoding="utf-8-sig").splitlines()
     assert lines[3] == "" and lines[4] == "tau_s,Gaussian_1,Gaussian_2"

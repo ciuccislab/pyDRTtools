@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 from conftest import example_subset
 from matplotlib.figure import Figure
+from scipy.integrate import trapezoid
 
 from pyDRTtools import api, plotting
 
@@ -79,6 +80,18 @@ def test_window_markers_use_the_named_frequency_convention(results, window, divi
     np.testing.assert_allclose(markers, [1 / (divisor * freq.max()), 1 / (divisor * freq.min())], rtol=1e-15)
 
 
+@pytest.mark.parametrize("window", ["1/f", "1/(2pi f)", "both"])
+def test_a_legend_inside_the_axes_has_a_white_box_that_the_grid_lines_stop_at(results, window):
+    # A legend without a background let the vertical grid lines run through the window-marker label.
+    ax = _drt_axes(results["simple"], window_markers=window)
+    legend = ax.get_legend()
+    frame = legend.get_frame()
+    assert legend.get_frame_on()
+    assert matplotlib.colors.to_hex(frame.get_facecolor()) == "#ffffff" and frame.get_alpha() >= 0.9
+    assert frame.get_edgecolor()[3] == 0  # no border: only the grid lines behind the label are hidden
+    assert legend.get_zorder() > max(line.get_zorder() for line in ax.get_xgridlines())
+
+
 @pytest.mark.parametrize("data", ["eis", "simple"])
 def test_plot_peaks_draws_nothing_without_a_peak_analysis(results, data):
     # As plot_drt draws nothing for the data alone, plot_peaks draws nothing for what is not a peak analysis.
@@ -98,7 +111,7 @@ def _boxcar_entry():
     freq = np.logspace(5.0, -4.0, 65)
     log_tau = np.linspace(-5.0, -1.0, 2001)
     kernel = 1.0 / (1.0 + 1j * 2 * np.pi * freq[:, None] * np.exp(log_tau)[None, :])
-    Z = 1.0 + np.trapezoid(kernel, log_tau, axis=1)
+    Z = 1.0 + trapezoid(kernel, log_tau, axis=1)
     return api.EIS_object(freq, Z.real, Z.imag)
 
 

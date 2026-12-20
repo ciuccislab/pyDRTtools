@@ -122,6 +122,17 @@ shorter chain): when more than half reached the reflection cap, or fewer than
 the basis. Such a chain would hardly mix, at the full cost of the cap for most
 draws.
 
+The check is a cut on a random count. Far from it the verdict is the same
+for every seed: 95 of 100 capped trajectories stop the run, and a healthy
+run has none. Near it the seed decides: on a noise-free single ZARC at
+λ = 1e-12, 240 seeds gave 42 to 74 capped trajectories per chain, and in 5
+of them no chain of two exceeded 50, so the run completed, with convergence
+warnings, instead of stopping. The count also depends on last bits: with
+the same seed it differed by up to 5 between Windows and Linux. Either
+outcome reports the problem, as an error or as warnings with
+`diagnostics["capped_fraction"]`; which of the two it is, is not
+reproducible there.
+
 The chains sample `x / s`, where `s` is the power of two nearest the RMS of the
 measured impedance (`diagnostics["sampling_scale"]`), so the sampler sees
 numbers of order one in any unit. A power of two scales floating-point numbers
@@ -184,10 +195,45 @@ trajectory and the run time.
 
 The band is computed and returned unless the chains did not move (see
 [near-noiseless spectra](#near-noiseless-spectra)). If R-hat exceeds 1.01, a bulk or
-tail ESS is below 100 per chain, or more than 5% of the trajectories exceed the
-reflection cap, the run emits a `RuntimeWarning` and lists the problem in
+tail ESS is below 100 per chain, or more than 5% of trajectories are rejected
+at the cap or for numerical drift, the run emits a `RuntimeWarning` and lists the problem in
 `result.warnings` and `result.message`. Run longer chains before interpreting
 such a band.
+
+The default 1,500 retained draws are a starting point. On the bundled
+example, seed 20240601 gave R-hat 1.0078 on Windows and 1.0103 on Linux.
+Over seeds 1 to 60 on Windows, R-hat ranged from 1.0040 to 1.0097 (median
+1.0061), and over seeds 1 to 12 on Linux from 1.0047 to 1.0075, so a default
+run lies close to the 1.01 at which it warns.
+Check the diagnostics for each run. For example, try `NMC_sample=1500`
+with `burn_in=None` to retain 750 draws per chain, then check R-hat and
+both ESS values again. If many trajectories reach the cap, address that
+first. A longer run alone may leave the chains stuck.
+
+### What the band is conditional on
+
+R-hat, the ESS and these warnings tell whether the chains sampled the
+posterior well. They do not tell whether the posterior is the right one. The
+band is conditional on the choices of the run:
+
+- **the basis**: `rbf_type`, its shape, the collocation grid
+  ([`tau_mode`](tau-convention.md#basis-collocation-grid-tau_mode),
+  `tau_extension`, `tau_grid`) and the penalty order `der_used`, which
+  forms the prior;
+- **λ**: selected once by the Simple run (or fixed), then held fixed. The
+  band does not include the uncertainty of the λ choice;
+- **the noise model**: independent Gaussian errors with the standard
+  deviation `sigma_n` you give, or the σ̂ estimated from the residuals
+  ([Noise level](#noise-level));
+- **the series terms**: `R_inf` and L held at their fitted (MAP) values, or L
+  left out or its points discarded, as `induct_used` says; and the data you
+  fitted (`data_used`, the frequency range).
+
+Another choice of any of these gives another band, and two bands from the
+same data under different choices need not overlap. A converged run with a
+narrow band does not show that a peak belongs to a physical process.
+Before interpreting a peak, compare runs over these choices, for example
+λ/10 and 10λ, a second grid, and the inductance fitted and not fitted.
 
 The run time grows with the number of draws and the number of reflections per
 trajectory, which is large for broad bases and nearly unconstrained
@@ -248,6 +294,47 @@ proposals. Without the extra frequency the default grid accepts 50 to 64 %,
 as `1/f` does: the acceptance follows the doubled node, not the slow nodes
 or the number of nodes.
 
+Nearly equal frequencies can stall HMC on any grid that follows the
+frequencies. Two neighbouring collocation times count as nearly equal when
+their step in ln τ is below a tenth of the median step. Since 2.5.4 an HMC
+stall error, and the convergence warnings of an HMC run whose trajectories
+reached the reflection cap, name the two times and three remedies: a
+regular grid of about the same span and size, the same grid without one of
+the two times (as `tau_grid`), and the data without one of the two
+frequencies. On a custom `tau_grid` the message says that the two times are
+on that grid and names the regular grid and the custom grid without one of
+the two times. Runs where no trajectory reached the cap do not: on the sharp
+RC above, the doubled node lies on the peak and does no harm.
+
+An example is the 65-point spectrum of the inductive-tail checks: a ZARC with
+20 µH in series, from 1 MHz to 10 mHz, with the second frequency 0.01 % below
+the first. On the default grid:
+
+- Without the inductance, at λ = 1e-2, 95 of the first 100 trajectories of a
+  chain reach the cap. λ = 0.1 and 1 do not move the chains either.
+- With the inductance, at the selected λ, 61 of 100 reach the cap. At
+  λ = 1e-2, a run of 100 draws per chain ends with R-hat 1.30 and a tail ESS
+  of 0.
+
+On the regular grid of the message, `tau_grid=np.logspace(-6.8, 2.08, 72)`,
+no trajectory reaches the cap with the inductance fitted, λ = 1e-2 and seed 1:
+of 3,000 draws per chain, 2,500 remain after warmup and R-hat is 1.001.
+Removing one of the two times from the default grid, or one of the two
+frequencies from the data, works as well. Each remedy changes the fit, and
+which changes it least depends on the spectrum and on λ, so the message does
+not rank them. With a default `run_simple`:
+
+- On the sharp RC above, whose doubled node lies on the peak, the regular
+  grid moves the peak by 15 % of its height (and selects another λ), the
+  data without one of the two frequencies by 1.8 % or 2.3 %, and the
+  default grid without one of the two times by 1.7 %.
+- On the 65-point spectrum, every remedy moves γ by less than 0.03 % of its
+  peak, the regular grid least (0.01 %).
+
+Compare the fit with and without the remedy before relying on either.
+pyDRTtools does not merge the two nodes itself: a method does what its name
+says, and `tau_mode="1/(2pi f)"` puts one node on each frequency.
+
 ### Lower-end fallback in Bayesian runs
 
 A selector that ends on the lower end of `lambda_interval` would put the
@@ -255,7 +342,7 @@ chains in the same place. A Bayesian run selects λ in its one Simple run, with
 the same `fallback_on_boundary` (default `"auto"`,
 [Lower-end fallback](lambda-selection.md#lower-end-fallback)): when `GCV`,
 `mGCV`, `rGCV` or `kf` select the lower end and `blocked-kf-1se` selects a
-strictly larger λ, neither on the upper end of its widened grid nor above
+λ that is not smaller, neither on the upper end of its widened grid nor above
 `lambda_interval`, the run warns once with a `RuntimeWarning` that names
 both methods, keeps that note in `result.warnings`, and samples at the
 `blocked-kf-1se` λ. `result.options` keep the requested `cv_type` and
@@ -310,7 +397,10 @@ exactly 0.
 `sigma_n` is a known noise standard deviation in Ω, shared by both parts or
 given as `(sigma_re, sigma_im)`. With `sigma_n=None` (default) the noise is
 estimated from the ridge residuals and recorded in `diagnostics["sigma_n"]`,
-with `diagnostics["sigma_n_estimated"]` set to `True`:
+with `diagnostics["sigma_n_estimated"]` set to `True`. The value is a residual
+scale (noise plus model misfit): where the model cannot follow the spectrum,
+as on a sharp one, the misfit enters it
+([Envelope suggestion](lambda-selection.md#envelope-suggestion-gui)):
 
 σ̂ = min(σ_λ, σ_ref), with σ = sqrt(RSS / ν) for each of the two.
 
@@ -338,12 +428,6 @@ exceed 5 Ω.
 
 σ̂ is floored at 1e-6 times the RMS of the data, so a noise-free spectrum
 keeps a finite precision.
-
-## What the band means
-
-The band is conditional on the selected λ, the noise level (estimated or
-given) and the basis. It describes the uncertainty of the DRT under that
-model, not the uncertainty of the λ choice.
 
 ## References
 

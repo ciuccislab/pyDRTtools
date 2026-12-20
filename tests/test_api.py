@@ -40,6 +40,8 @@ from pyDRTtools.results import (
 )
 
 RIDGE = {"rbf_type": "PWL", "induct_used": 2, "cv_type": "custom", "reg_param": 0.25}
+# The five-point spectrum of the path tests under RIDGE peaks at 1/(2 pi f_max): the warning of that fast end.
+BAND_LIMIT_PEAK = r"^The DRT peaks at the fast limit of the measured band, 1/\(2 pi f_max\) = 0\.0159 s"
 FAST_BAYES = {"NMC_sample": 30, "burn_in": 10, "n_chains": 2, "seed": 7}
 ALL_OPTIONS = [RidgeOptions, BayesianOptions, BHTOptions, PeakOptions]
 
@@ -114,8 +116,8 @@ def test_the_legacy_grid_is_read_only_and_unpacks_to_its_two_options():
 def test_public_api_is_deprecation_warning_clean(tmp_path):
     path = tmp_path / "sample.csv"
     path.write_text("Freq,Real,Imag\n10,4,-0.5\n1,5,-1.0\n0.1,6,-1.5\n0.01,7,-1.0\n0.001,8,-0.5\n")
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", DeprecationWarning)
+    # Any DeprecationWarning would be an unexpected warning; the band-limit warning is the one the data call for.
+    with expected_warnings(BAND_LIMIT_PEAK):
         loaded = pyDRTtools.load_eis_file(path)
         result = pyDRTtools.run_simple(loaded, **RIDGE)
     np.testing.assert_allclose(loaded.Z_double_prime, [-0.5, -1.0, -1.5, -1.0, -0.5])
@@ -642,7 +644,9 @@ def test_run_simple_accepts_paths_and_path_like_objects(tmp_path):
             return str(path)
 
     for data in (path, str(path), PathLike()):
-        np.testing.assert_array_equal(api.run_simple(data, **RIDGE).frequency, [10.0, 1.0, 0.1, 0.01, 0.001])
+        with expected_warnings(BAND_LIMIT_PEAK):
+            result = api.run_simple(data, **RIDGE)
+        np.testing.assert_array_equal(result.frequency, [10.0, 1.0, 0.1, 0.01, 0.001])
     for bad in (tmp_path / "missing.csv", 3.0, [1.0, 2.0]):
         with pytest.raises(EISInputError):
             api.run_simple(bad)

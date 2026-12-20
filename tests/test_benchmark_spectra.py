@@ -12,8 +12,9 @@ import time
 import numpy as np
 import pytest
 from conftest import ROOT, expected_warnings
+from scipy.integrate import trapezoid
 
-from pyDRTtools import api
+from pyDRTtools import api, lambda_selection
 from pyDRTtools.exceptions import SolverError
 from pyDRTtools.options import LEGACY_GRID
 
@@ -101,7 +102,7 @@ def test_two_rc_simple_recovers_both_elements_on_the_default_and_a_custom_grid(t
     fast = out_tau < 2e-2  # the geometric mean of the two time constants
     for part, (R, tau) in zip((fast, ~fast), TWO_RC_ELEMENTS):
         assert out_tau[part][np.argmax(gamma[part])] == pytest.approx(tau, rel=0.05)
-        assert np.trapezoid(gamma[part], np.log(out_tau[part])) == pytest.approx(R, rel=0.02)
+        assert trapezoid(gamma[part], np.log(out_tau[part])) == pytest.approx(R, rel=0.02)
     assert max(np.abs(result.residual_real).max(), np.abs(result.residual_imag).max()) < 0.2
 
 
@@ -146,7 +147,7 @@ def test_zarc_simple_selects_an_interior_lambda(zarc, cv_type):
     assert (selection.requested_method, selection.effective_method, selection.at_boundary) == (cv_type, cv_type, False)
     assert 1e-5 < result.lambda_value < 1.0
     assert result.resistance == pytest.approx(10.0, abs=0.1) and result.inductance >= 0.0
-    assert np.trapezoid(result.gamma, np.log(result.out_tau)) == pytest.approx(50.0, abs=0.5)
+    assert trapezoid(result.gamma, np.log(result.out_tau)) == pytest.approx(50.0, abs=0.5)
     assert 5e-3 < result.out_tau[np.argmax(result.gamma)] < 2e-2 and np.all(result.gamma >= 0.0)
 
 
@@ -171,19 +172,28 @@ def test_zarc_bht_without_inductance(zarc):
 # LIB_data.txt: a battery spectrum, 107 frequencies from 1 kHz to 5 mHz, the fastest seven of them inductive
 
 
-def test_lib_gcv_falls_back_to_blocked_kf_1se_by_default_and_keeps_its_lower_end_without_the_fallback(lib):
+def test_lib_gcv_falls_back_to_blocked_kf_1se_by_default_and_keeps_its_lower_end_without_the_fallback(lib, monkeypatch):
     # The legacy grid 1/f, on which GCV selects the lower end here and the reference fallback lambda was measured.
+    calls = []
+    blocked_kf_1se = lambda_selection._blocked_kf_1se
+    monkeypatch.setattr(lambda_selection, "_blocked_kf_1se", lambda *args: calls.append(args) or blocked_kf_1se(*args))
     with expected_warnings(LOWER_END.format("GCV"), allowed=(EDGE_PEAK,)):
         start = time.perf_counter()
         result = api.run_simple(lib, cv_type="GCV", fallback_on_boundary=False, **LEGACY_GRID)
         elapsed = time.perf_counter() - start
-    assert elapsed < 0.5  # without the blocked-kf-1se fallback, which takes a few seconds here
     selection = result.lambda_selection
     assert (selection.requested_method, selection.effective_method, selection.at_boundary) == ("GCV", "GCV", True)
     assert not selection.fallback_reason and result.b_re.size == lib.freq.size == 107
+    assert not calls  # no blocked validation without the fallback
     # fallback_on_boundary="auto": blocked validation finds a larger lambda, the reference value 10^-3.6.
     with expected_warnings(FALLBACK.format("GCV"), allowed=(EDGE_PEAK, FALLBACK_GRID)):
+        start = time.perf_counter()
         result = api.run_simple(lib, cv_type="GCV", **LEGACY_GRID)
+        with_fallback = time.perf_counter() - start
+    assert calls
+    # Without the fallback no blocked validation runs: 0.16 to 0.20 s against 9.7 to 10.0 s with it, a factor of 50 to
+    # 60. The reference is timed in this test, because a limit in seconds fails on a busy machine (0.98 s measured).
+    assert elapsed < with_fallback / 5.0
     selection = result.lambda_selection
     assert (selection.requested_method, selection.effective_method, selection.at_boundary) == (
         "GCV",
@@ -260,10 +270,13 @@ def test_lib_bayesian_at_the_default_lower_end_lambda_falls_back_to_blocked_kf_1
 
 
 def test_lib_bayesian_at_a_custom_lower_end_lambda_fails_fast_and_keeps_the_map(lib):
-    # A lambda fixed by hand is never replaced: at 1e-8 the posterior is nearly unregularized.
+    # A lambda fixed by hand is never replaced: at 1e-8 the posterior is nearly unregularized. On the legacy grid
+    # 1/f, where a chain has 39 to 71 capped trajectories of its first 100, the run stopped for each of seeds 1 to
+    # 20 on Windows and Linux, both stacks each. On the default grid a chain has 29 to 60, and the run stopped for
+    # only 4 or 5 of the 20 seeds: seed 1 was one of them.
     with expected_warnings(allowed=(EDGE_PEAK,)):
         with pytest.raises(SolverError, match="could not move|hardly moves") as caught:
-            api.run_bayesian(lib, induct_used=1, cv_type="custom", reg_param=1e-8, **BAYES)
+            api.run_bayesian(lib, induct_used=1, cv_type="custom", reg_param=1e-8, **BAYES, **LEGACY_GRID)
     assert "cv_type='custom'" in str(caught.value)
     simple = caught.value.details["simple_result"]
     assert simple.lambda_value == 1e-8 and simple.lambda_selection.effective_method == "custom"

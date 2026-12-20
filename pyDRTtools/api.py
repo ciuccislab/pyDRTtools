@@ -34,6 +34,7 @@ from .pretreatment import (
     InductanceEstimate,
     PretreatmentResult,
     correct_inductive_tail,
+    discard_high_freq_inductive,
     estimate_high_frequency_inductance,
     prepare_eis_arrays,
 )
@@ -55,20 +56,23 @@ from .results import (
 )
 from .run_warnings import record_warnings
 from .simple_run import execute_simple_run
-from .spectrum import EIS_object, check_imaginary
+from .spectrum import EIS_object, check_imaginary, require_collocation_size
 
 PathLike = str | os.PathLike
 EISInput = EIS_object | PathLike
 
 
 def load_eis_file(filename: PathLike, *, imaginary: str | None = None) -> EIS_object:
-    """Load a CSV or TXT EIS file.
+    """Load a CSV, TXT or ZPlot .z EIS file.
 
     Parameters
     ----------
     filename : path-like
-        CSV (comma or semicolon separated, named or positional columns) or
-        whitespace-delimited TXT file with frequency, Z' and Z'' columns.
+        CSV (comma or semicolon separated, named or positional columns),
+        whitespace-delimited TXT file with frequency, Z' and Z'' columns, or
+        .z file: written by Scribner's ZPlot, read by the names of its column
+        header (``Freq(Hz)``, ``Z'(a)``, ``Z''(b)``), else read as a TXT file
+        that without a header has exactly these three columns.
     imaginary : {"Zpp", "-Zpp"}, optional
         ``"-Zpp"`` when the imaginary column stores -Z''. Omitted, the
         convention comes from the header: a column named with a leading
@@ -202,7 +206,10 @@ def compare_grids(
 
     Raises
     ------
-    EISInputError, SolverError, CancelledByCallback, ProgressCallbackError
+    EISInputError
+        As in :func:`run_simple`; also, before either run, when the continued grid would have more than
+        ``MAX_COLLOCATION_NODES`` nodes (:func:`~pyDRTtools.spectrum.require_collocation_size`).
+    SolverError, CancelledByCallback, ProgressCallbackError
         As in :func:`run_simple`.
     OptionError
         As in :func:`run_simple`; also for a custom ``tau_grid``, an invalid ``tau_extension`` or one that adds
@@ -218,12 +225,21 @@ def compare_grids(
             f"tau_extension={tau_extension!r} adds nothing to the tau_extension {options.tau_extension!r} of the "
             f"options (each side at most {MAX_TAU_EXTENSION_DECADES:g} decades); give the first run's in options."
         )
-    base = run_simple(data, options, imaginary=imaginary, progress_callback=progress_callback)
+    check_imaginary(imaginary)
+    entry = _entry(data, imaginary)
+    # Both grids are counted before the first run, so that a refused continued grid costs no fit.
+    try:
+        kept = discard_high_freq_inductive(entry) if options.induct_used == 2 else entry
+        for amount in (options.tau_extension, extension):
+            require_collocation_size(kept.freq, amount, options.tau_mode)
+    except PyDRTtoolsError as exc:
+        exc.details.setdefault("method", METHOD_SIMPLE)
+        raise
+    base = run_simple(entry, options, progress_callback=progress_callback)
     # The comparison below is the one this run would make of itself: it skips its own.
     extended = run_simple(
-        data,
+        entry,
         options,
-        imaginary=imaginary,
         progress_callback=progress_callback,
         grid_check=False,
         cv_type="custom",
@@ -381,7 +397,9 @@ def build_options(method: str, options=None, /, **overrides):
     options : RidgeOptions, BayesianOptions, BHTOptions or PeakOptions, optional
         Options of ``method``, exactly of its class; the defaults when omitted.
     **overrides
-        Option fields replacing those of ``options``.
+        Option fields replacing those of ``options``. A ``BayesianOptions`` stores its burn-in as a number, so
+        with ``NMC_sample`` overridden and ``burn_in`` not, a stored ``burn_in`` of half the draws (the default)
+        becomes half of the new ``NMC_sample``; any other stored value is kept.
 
     Returns
     -------
@@ -401,7 +419,15 @@ def build_options(method: str, options=None, /, **overrides):
         raise OptionError(f"options must be a {options_type.__name__}; got {type(options).__name__}.")
     if options is not None and not overrides:
         return options
-    built = options_type.build(**{**({} if options is None else options.as_kwargs()), **overrides})
+    fields = {} if options is None else options.as_kwargs()
+    if (
+        "NMC_sample" in overrides
+        and "burn_in" not in overrides
+        and "burn_in" in fields
+        and fields["burn_in"] == fields["NMC_sample"] // 2
+    ):
+        del fields["burn_in"]  # the stored half of the draws is the default: take the half of the new NMC_sample
+    built = options_type.build(**{**fields, **overrides})
     if "reg_param" in overrides and getattr(built, "cv_type", "custom") != "custom":
         raise OptionError("reg_param requires cv_type='custom'; the other selectors choose lambda themselves.")
     return built
@@ -417,7 +443,7 @@ def _entry(data, imaginary) -> EIS_object:
         return data.copy_input()
     if isinstance(data, (str, os.PathLike)):
         return load_eis_file(data, imaginary=imaginary)
-    raise EISInputError("data must be an EIS_object or a path to a .csv/.txt EIS file.")
+    raise EISInputError("data must be an EIS_object or a path to a .csv, .txt or .z EIS file.")
 
 
 def _with_unit(result, impedance_unit):
@@ -549,6 +575,7 @@ def run_batch(
                     warnings=tuple(dict.fromkeys([*recorded, *getattr(result, "warnings", ())])),
                     imaginary=getattr(entry, "imaginary", None),
                     imaginary_source=getattr(entry, "imaginary_source", None),
+                    impedance_unit=getattr(entry, "impedance_unit", None),
                 )
             )
             if failed and stop_on_error:  # a failed BHT result; a failure was raised above

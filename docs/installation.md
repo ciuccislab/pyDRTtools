@@ -25,7 +25,7 @@ python -m pip install "pyDRTtools[gui]"
 ```
 
 PyPI serves the newest published version that supports your Python, which
-need not be this release. Check with `python -m pyDRTtools --version`.
+need not be this version. Check with `python -m pyDRTtools --version`.
 
 ## With Conda
 
@@ -41,12 +41,15 @@ python -m pip install --no-deps pyDRTtools
 Conda has already installed every dependency. On Windows, run the commands in
 Anaconda Prompt.
 
-The NumPy of Anaconda's `defaults` channel uses Intel MKL, which repeats its
-last bits from process to process, and so a seeded Bayesian run, only with
-the environment variable `MKL_CBWR` set. pyDRTtools sets `MKL_CBWR=AUTO` when
-it is imported before NumPy (the GUI and the command line always are); in a
-script that imports NumPy first, set the variable before Python starts
+On Intel machines the NumPy of Anaconda's `defaults` channel uses Intel MKL,
+which repeats its last bits from process to process, and so a seeded Bayesian
+run, only with the environment variable `MKL_CBWR` set. pyDRTtools sets
+`MKL_CBWR=AUTO` when it is imported before NumPy (the GUI and the command line
+always are); in a script that imports NumPy first, set the variable before
+Python starts
 ([Chains, seeds and convergence](methods/bayesian.md#chains-seeds-and-convergence)).
+MKL does not exist on Apple Silicon: there the NumPy and SciPy wheels from PyPI
+use Apple's Accelerate, and `MKL_CBWR` has no effect.
 
 ## Windows installer without Python
 

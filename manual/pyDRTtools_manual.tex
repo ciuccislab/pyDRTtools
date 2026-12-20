@@ -1,4 +1,4 @@
-% User manual of pyDRTtools 2.5.1. Build it with make -C manual.
+% User manual of pyDRTtools 2.5.6. Build it with make -C manual.
 \documentclass[11pt,a4paper,parskip=half-,headings=normal]{scrartcl}
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
@@ -31,16 +31,16 @@
 \setkomafont{pagenumber}{\sffamily\small\bfseries\color{ink}}
 \clearpairofpagestyles
 \ihead{pyDRTtools User Manual}
-\ohead{Version 2.5.1}
+\ohead{Version 2.5.6}
 \ifoot*{Documentation}
 \ofoot*{\pagemark}
 \automark{section}
 \KOMAoptions{headsepline=.4pt}
 \pagestyle{scrheadings}
 \hypersetup{colorlinks=true,linkcolor=accent,citecolor=accent,urlcolor=accent,
- pdftitle={pyDRTtools User Manual - Version 2.5.1},
+ pdftitle={pyDRTtools User Manual - Version 2.5.6},
  pdfauthor={Francesco Ciucci, Ting Hei Wan, Adeleke Maradesa and Baptiste Py},
- pdfsubject={User manual for pyDRTtools 2.5.1},bookmarksnumbered=true}
+ pdfsubject={User manual for pyDRTtools 2.5.6},bookmarksnumbered=true}
 \captionsetup{font=small,labelfont={sf,bf},labelsep=period,skip=7pt}
 \captionsetup[subfigure]{font=small,labelfont=sf,labelformat=simple,labelsep=colon}
 \renewcommand{\thesubfigure}{\alph{subfigure}}
@@ -80,7 +80,7 @@
 \begin{titlepage}
 \thispagestyle{empty}\thispdfpagelabel{Cover}
 \vspace*{16mm}
-{\sffamily\bfseries\color{ink}\fontsize{34}{41}\selectfont pyDRTtools 2.5.1\par}
+{\sffamily\bfseries\color{ink}\fontsize{34}{41}\selectfont pyDRTtools 2.5.6\par}
 \vspace{8mm}
 {\sffamily\Large\color{accent}User Manual\par}
 \vspace{14mm}
@@ -92,7 +92,7 @@
 \medskip
 {\Large Baptiste Py\par}
 \vspace{10mm}
-{22 November 2026\par}
+{Development version, December 2026\par}
 \vfill
 \begin{center}
 \includegraphics[width=.9\linewidth]{figures/gui_bayes.png}
@@ -156,7 +156,7 @@ Section~\ref{sec:references}, and the source code is at
 \noindent\begin{minipage}{\linewidth}
   \centering
   \includegraphics[width=.88\linewidth]{figures/gui_simple.png}
-  \captionof{figure}{The pyDRTtools 2.5.1 window after a Simple run of a spectrum with two
+  \captionof{figure}{The pyDRTtools 2.5.6 window after a Simple run of a spectrum with two
   ZARC elements. The options are on the left, the plot views on the right.}
   \label{fig:gui}
 \end{minipage}
@@ -168,7 +168,7 @@ Section~\ref{sec:references}, and the source code is at
 \section{Installation}
 %=====================================================================
 
-pyDRTtools 2.5.1 supports Python 3.12 to 3.14 on Linux, macOS and Windows. It needs
+pyDRTtools 2.5.6 supports Python 3.12 to 3.14 on Linux, macOS and Windows. It needs
 NumPy, SciPy, pandas and threadpoolctl; the GUI also needs PyQt5 and Matplotlib.
 There are three ways to install it.
 
@@ -188,7 +188,7 @@ python -m pip install "pyDRTtools[gui]"
 \end{lstlisting}
 \end{minipage}\par
 PyPI serves the newest version that supports the installed Python, which need not be
-this release.
+this version.
 
 \paragraph{With Conda.}
 Conda can supply the compiled dependencies, and pip then installs pyDRTtools only:
@@ -201,7 +201,7 @@ python -m pip install --no-deps pyDRTtools
 \end{minipage}\par
 
 \paragraph{Windows installer.}
-\texttt{pyDRTtools-2.5.1-Windows-x64-Setup.exe} installs the GUI as a standalone
+\texttt{pyDRTtools-2.5.6-Windows-x64-Setup.exe} installs the GUI as a standalone
 application, without Python and without administrator rights, with a Start-menu
 entry. It contains the GUI only. The installer is not code-signed, so Windows
 SmartScreen may warn when it is first opened (\gui{More info} $>$ \gui{Run anyway}).
@@ -209,7 +209,7 @@ SmartScreen may warn when it is first opened (\gui{More info} $>$ \gui{Run anywa
 \paragraph{Checking the installation and launching the GUI.}\mbox{}
 \par\noindent\begin{minipage}{\linewidth}
 \begin{lstlisting}
-python -m pyDRTtools --version    # prints 2.5.1
+python -m pyDRTtools --version    # prints 2.5.6
 python -m pyDRTtools --about      # package, Python, platform and dependency versions
 pyDRTtools                        # opens the GUI
 \end{lstlisting}
@@ -260,7 +260,7 @@ boxes. Every control has a tooltip, shown when the mouse rests on it.
 \subsection{Importing Data}
 %---------------------------------------------------------------------
 
-Data are imported from \texttt{.csv} or \texttt{.txt} files with the \gui{Import}
+Data are imported from \texttt{.csv}, \texttt{.txt} or \texttt{.z} files with the \gui{Import}
 button of the \gui{Data File} row, which opens a file dialog. A spectrum has three
 columns: the frequency in Hz, the real part $Z'$ and the imaginary part $Z''$ of the
 impedance in $\Omega$ (Listing~\ref{lst:input}).
@@ -292,6 +292,17 @@ impedance in $\Omega$ (Listing~\ref{lst:input}).
   is rejected. A header split at spaces cannot have a space inside a name, so a
   unit or sign is written without one there (\texttt{freq\_Hz Z'[Ohm] -Z'{}'[Ohm]});
   a header split at tabs takes every form of a CSV header.
+  \item \textbf{.z files} written by Scribner's ZPlot are recognized by their
+  content: the comment block that ends at the line \texttt{End Comments}, the
+  column header \texttt{Freq(Hz) Ampl Bias Time(Sec) Z'(a) Z'{}'(b) GD Err Range},
+  or a first line that starts with \texttt{ZPlot}. Their columns are found by the
+  names of that header, so that $Z'$ and $Z''$ are \texttt{Z'(a)} and
+  \texttt{Z'{}'(b)}, the fifth and sixth columns, and never the amplitude and the
+  bias that follow the frequency; values may be separated by tabs, commas or
+  blanks. A \texttt{.z} file that is not ZPlot output is read as a TXT file and,
+  without a header, must have exactly three columns: more unlabelled columns are
+  refused, since pyDRTtools cannot tell which of them hold the impedance. The user
+  guide lists the layouts that are read and those that are refused.
   \item Text files may be UTF-8, UTF-16 with a byte-order mark, or Windows-1252.
 \end{itemize}
 
@@ -331,6 +342,13 @@ without a comment mark is not read as a header.
 pyDRTtools never smooths, interpolates or removes data on its own. Invalid data are
 reported in an error dialog, and the previously loaded spectrum is kept. After the
 import, the data are shown in a Nyquist plot (Figure~\ref{fig:import}).
+
+The figures of this manual, and the numbers quoted from them unless marked
+otherwise, were made on the legacy grid, \gui{$\tau$ = 1/f (legacy)} with the
+extension \texttt{0; 0}. The default grid, $\tau=1/(2\pi f)$ extended by 0.8 decade
+toward slow times, gives other numbers: for the Simple run of the example spectrum
+with mGCV, $\lambda=3.04\times10^{-4}$ and $\Rinf=9.887\,\Omega$ instead of
+$2.5\times10^{-4}$ and $10.12\,\Omega$.
 
 \clearpage
 \newgeometry{margin=14mm,headsep=5mm,footskip=8mm}
@@ -377,7 +395,7 @@ shown in Figure~\ref{fig:rbf}. The Gaussian is the default.
 
 \begin{table}[htbp]
   \centering
-  \caption{RBFs of pyDRTtools 2.5.1, with $u=\varepsilon x$ and
+  \caption{RBFs of pyDRTtools 2.5.6, with $u=\varepsilon x$ and
   $x=\ln\tau-\ln\tau_m$.}
   \label{tab:rbf}
   \begin{tabularx}{.94\linewidth}{@{}P{38mm}Y@{}}
@@ -416,10 +434,11 @@ the basis has not decayed half a decade past an end, the grid reaches further, b
 most 3 decades. With PWL, the DRT is the piecewise linear interpolant of the
 coefficients on the same grid, zero outside the collocation times.
 
-pyDRTtools relates $\tau$ to the frequency by $\tau=1/f$ (not $1/(2\pi f)$): a Debye
-element with time constant $\tau_0$ gives a DRT peak at $\tau_0$, and its $-Z''$ has
-its apex at $f=1/(2\pi\tau_0)$. The output grid and every exported $\tau$ are on this
-time scale, whatever the collocation times.
+A Debye (RC) element with time constant $\tau_0=RC$ gives a DRT peak at $\tau_0$, and
+its $-Z''$ has its apex at $f=1/(2\pi\tau_0)$. The DRT, the output grid and every
+exported $\tau$ are on this time scale, whatever the collocation times: a time read off
+the DRT is the time constant itself. The choice between $1/f$ and $1/(2\pi f)$ below
+concerns only the centres of the basis functions, not the meaning of $\tau$.
 
 \paragraph{$\tau$ grid.}
 The \gui{$\tau$ grid} menu sets the collocation times: \gui{$\tau$ = 1/(2$\pi$f)}
@@ -441,7 +460,8 @@ decade, $\mathrm{round}(\text{decades}\times\text{pts})+1$ nodes, which need not
 as many as the frequencies; the three fields are editable only while \gui{Custom
 range} is selected. Chosen first for a spectrum, they propose $[1/f_\mathrm{max},
 1/f_\mathrm{min}]$ rounded outward to whole decades at the points per decade of the
-data; a range typed in stays until another spectrum is imported. The range needs
+data (at most as many as keep the range within 2000 nodes); a range typed in stays
+until another spectrum is imported. The range needs
 at least 1 point per decade and at most 2000 nodes, checked before the grid is
 built; an invalid range opens an error dialog (\gui{Invalid Relaxation-Time Grid}),
 starts no run and restores the last valid range. The \gui{$\tau$ grid extension /
@@ -457,7 +477,16 @@ defaults (Section~\ref{sec:drttools}). Choosing \gui{$\tau$ = 1/(2$\pi$f)} while
 envelope suggestion use the grid. A Hilbert Transform run keeps its own default, the
 $1/f$ grid with \texttt{0; 0}, while the two controls are as at start-up, and uses the
 grid shown once \gui{$\tau$ grid} has been changed or another extension entered
-(Section~\ref{sec:bht}).
+(Section~\ref{sec:bht}). No grid may have more than 2000 nodes. An extension adds
+nodes at the mean spacing of the measured frequencies, so a narrow band of closely
+spaced frequencies can ask for far more (five frequencies 0.001\,Hz apart at 100\,Hz
+give 184\,216 nodes on the default grid, and one dense matrix of 253\,GiB). Such a
+grid is refused before anything is built: the \gui{Effective epsilon $\varepsilon$}
+field and its tooltip show why, with the node count, the mean spacing, the size of one
+matrix and a bounded grid to use instead, and a run shows the same message in its error
+dialog. The grid is never coarsened silently. When only the grid comparison of a run
+would exceed the limit, the run returns its fit and a note says that the comparison
+was skipped.
 
 \paragraph{What an extension does not solve.}
 A grid that covers the window the data constrain lets a process inside it peak where
@@ -486,13 +515,14 @@ coefficient 0.5, 1st-order penalty, combined data, no inductance):
   a fast extension beyond it as a choice of the regularization. A grid that reaches
   $1/(2\pi f_\mathrm{max})$ therefore proposes no fast extension: on the default grid C07
   is flagged, and the warning says that the grid already reaches the fastest time the
-  data constrain and that a longer grid would trade the process against $\Rinf$
-  ($2.97\,\Omega$ in the run, $0.80\,\Omega$ in the refit of the grid comparison).
+  data constrain and reports that $\Rinf$ changes from $2.97\,\Omega$ in the run to
+  $0.80\,\Omega$ in the refit of the grid comparison.
   \item \emph{Processes outside the measured band.} A process at $1\,\mu\mathrm{s}$
   (case C19, $-Z''$ apex at 159\,kHz, above $f_\mathrm{max}=100$\,kHz) or at 3\,s
   (case C20, apex at 0.053\,Hz, below $f_\mathrm{min}=1$\,Hz) leaves only a tail in
   the data. On the default grid neither is recovered, and both runs flag their end;
-  C19 is told that its process lies at or beyond the limit of the measured band.
+  The warning of C19 names a process at or beyond the limit of the measured band as
+  one possible cause, not as a finding.
   Where a peak beyond the band lands is set by the regularization and the grid, not by
   the data: measure the band that contains the process.
 \end{itemize}
@@ -530,6 +560,23 @@ where $\Rinf$ is the series (ohmic) resistance and $\gamma(\ln\tau)$ is the DRT.
 every point above the fastest one with $Z''<0$, and fits the remaining
 ones with Eq.~\eqref{eq:drt}; a point with $Z''\ge 0$ at a lower frequency is kept. The exports record how many points were discarded.
 Both $\Rinf$ and $L_0$ are constrained to be nonnegative.
+
+Since $\gamma\ge 0$, Eq.~\eqref{eq:drt} gives $Z''\le 0$ at every frequency, so it cannot fit a
+spectrum whose $Z''$ is positive at high frequency (cable or winding inductance). The GUI starts at
+\gui{Fitting w/o Inductance}, as DRTtools does, whereas the API and the command line default to
+\code{induct_used=1}, with inductance. A run without inductance therefore warns when the spectrum has an
+inductive tail: at least 4 points with $Z''\ge 0$ at the high-frequency end, with $Z''$ rising strictly
+with frequency over the 6 highest frequencies, as $2\pi f L_0$ does. The warning gives the number of
+points and suggests \gui{Fitting with Inductance}. It also suggests \gui{Discard Inductive Data}
+if at least five points would remain. One, two or three noisy
+points of a capacitive arc above zero do not trigger it, nor does a fit of the real part alone. When
+that rule is silent, a second warning, computed from the data alone, is given if the positive $Z''$
+values bound the relative residual of such a fit from below by 4\,\% or more,
+$\lVert\max(Z'',0)\rVert/\lVert Z\rVert\ge 0.04$; one value out of order does not silence it. Both
+only warn. Small tails can escape both checks, so check the sign convention and the high-frequency
+points even when there is no warning. For a
+ZARC with $20\,\mu$H in series, the fit without inductance leaves a relative residual of 99.5\,\%, the
+fit with inductance one of 0.0055\,\% and recovers $L_0$.
 
 %---------------------------------------------------------------------
 \subsection{Derivative Order}
@@ -635,12 +682,31 @@ $\lambda$ again after the grid is extended. A grid that reaches that time, the d
 one included, has nothing left to extend, and the warning is not added. $\lambda$
 itself is not changed.
 
+With mGCV requested, the selector that sets $\lambda$ is therefore often
+\opt{blocked-kf-1se}: in the Boundary20 study of the 2.5.1 test report (20 sums of RC
+elements on four grids) mGCV was replaced in 61 of 80 runs, 17 of the 20 on the default
+grid. The result always names both selectors; the summary line and \gui{Details} say in
+words when the fallback ran, as in \emph{lambda = 0.001 (blocked-kf-1se, by fallback from
+the requested mGCV, which selected 2.19727e-06)} for \texttt{LIB\_data.txt}, and a run that
+kept its selector names one. In the API, \code{fallback_on_boundary=False} turns the
+fallback off; the GUI always uses \code{"auto"}.
+
+A run without warnings or notes does not prove that no further process exists. On the
+Boundary20 case C11, a 0.01\,$\Omega$ RC at 2.5\,$\mu$s beside a 10\,$\Omega$ RC at
+10\,ms, the fit at $\lambda=10^{-3}$ on the default grid shows no maximum near
+2.5\,$\mu$s, and the run ends without a warning or a note. On C14, the same circuit with
+0.1\,$\Omega$ and noise, mGCV gives two maxima there, one of which moves by 0.3 decades
+between $\lambda/10$ and $10\lambda$. Every ridge run compares these three fits; the
+\gui{Details} line \emph{Peak sensitivity} counts the peaks at each $\lambda$ and names
+those that move or vanish, which flags C14 but cannot see the missing peak of C11.
+Raising $\lambda$ across the board is no remedy: it adds bias to the peaks that are there.
+
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=0.66\linewidth]{figures/lambda_scores.pdf}
   \caption{GCV, mGCV and rGCV scores of the example spectrum against $\lambda$; the
   dots mark the selected values. On the same spectrum LC selects
-  $3.8\times10^{-4}$, re-im $2.5\times10^{-4}$, kf $1.6\times10^{-5}$ and
+  $3.8\times10^{-4}$, re-im $2.5\times10^{-4}$, kf $3.4\times10^{-5}$ and
   blocked-kf-1se $6.3\times10^{-4}$.}
   \label{fig:lambda}
 \end{figure}
@@ -777,12 +843,18 @@ buttons are replaced by \gui{Cancel run}, which stops the run at its next checkp
 The status bar then shows a one-line summary; when the run warned or carries notes,
 the summary ends with \emph{; warnings in Details.}, \emph{; notes in Details.} or
 \emph{; warnings and notes in Details.} and stays on screen. Many runs carry notes, for
-example on peaks that move with $\lambda$ (below). \gui{Details} opens the summary with
+example on peaks that move with $\lambda$ (below). The summary gives $\lambda$, the series terms
+(whether $L_0$ was fitted, left out or its inductive points discarded, and how many; the fitted
+$L_0$; $\Rinf$) and, for a ridge-based run, the relative residual
+$\lVert Z_\mathrm{fit}-Z\rVert/\lVert Z\rVert$ over the fitted parts, which is shown but not judged;
+the exported sidecars and the batch summary record the same values. \gui{Details} opens the summary with
 every warning and note of the run, and one line each for the state of the $\tau$ grid:
-the end levels when an end is flagged, the grid comparison described below when it
+the end levels when an end is flagged and the grid comparison described below when it
 noted or warned (the share moved past the fast end and the fastest peak before and
-after), each peak that moves with $\lambda$, and the $\lambda$ of the requested selector
-beside the one used when a fallback replaced it. Errors are reported in a dialog and do not close the window;
+after). Right below the summary, \gui{Details} gives the peak sensitivity: the number
+of DRT peaks at $\lambda/10$, $\lambda$ and $10\lambda$ and each peak that moves by more
+than 0.1 decades or vanishes, so that the selector (both selectors after a fallback),
+$\lambda$ and the peaks that depend on it are read together. Errors are reported in a dialog and do not close the window;
 a failed run is titled \gui{DRT Fit Failed}, \gui{Bayesian Sampling Failed},
 \gui{BHT Fit Failed} or \gui{Peak Fit Failed}, as in DRTtools.
 
@@ -798,11 +870,15 @@ decade more at each flagged end, except at the fast end of the $\tau=1/f$ grid e
 than 0.8 decade, which is extended to 0.8 decade ($\log_{10}2\pi=0.798$ rounded up), so that the
 grid reaches $1/(2\pi f_\mathrm{max})$, the fastest time the data constrain; faster basis
 functions trade against $\Rinf$. A grid that reaches that time already, as the default grid
-does, proposes nothing for its fast end: there a flagged fast end is a process at or beyond
-the limit of the measured band. The warning says so and that the data then determine
-neither $\Rinf$ nor the position of the fastest peak, quotes $\Rinf$ of the run and of the
-refit of the grid comparison, which a longer grid would trade the process against, and
-names the remedy, a measurement to higher frequencies. On such a grid the comparison
+does, proposes nothing for its fast end: there a flagged fast end lies at the limit of the
+measured band. The warning reports what the grid comparison measured, how far the fastest
+peak and $\Rinf$ moved when the grid was continued, and says that the data then fix neither
+$\Rinf$ nor the position of the fastest peak. It names no cause: a broad relaxation tail,
+truncation of the measured band with resistance moved into $\Rinf$, and a fast process at or
+beyond $1/(2\pi f_\mathrm{max})$ that the data do not resolve are all possible, and only a
+measurement to higher frequencies tells them apart. Two broad ZARCs ($\varphi=0.4$, at 1\,ms
+and 1\,s), whose DRT has a single maximum, give a peak at $0.167\,\mu$s that the grid
+comparison moves to 1.32\,ms, although no process lies there. On such a grid the comparison
 never warns: what moves past its fast end moves beyond the band, and it is a note. When
 the fastest peak of the run lies at that limit and holds at least 0.7\,\% of the
 polarization resistance (a smaller maximum there is a ripple), the note adds that its position is set by
@@ -840,8 +916,9 @@ the real-part scores collapse.
 A Simple run takes well under a second for a typical spectrum (0.4\,s for the
 81-point example; longer with \opt{blocked-kf-1se}). When it is finished, the DRT is
 shown (Figure~\ref{fig:simple}) and the \gui{Run} box shows $\lambda$ and $\Rinf$.
-For the example spectrum, mGCV selects $\lambda=2.5\times10^{-4}$, and
-$\Rinf=10.12\,\Omega$ (exact value $10\,\Omega$).
+For the example spectrum on the grid $1/f$ of the figures, mGCV selects
+$\lambda=2.5\times10^{-4}$, and $\Rinf=10.12\,\Omega$ (exact value $10\,\Omega$); on the
+default grid it selects $3.04\times10^{-4}$, and $\Rinf=9.887\,\Omega$.
 
 \begin{figure}[htbp]
   \centering
@@ -918,8 +995,11 @@ given, otherwise it is estimated from the residuals of the Simple run.
 The band is shown in the \gui{DRT} view (Figure~\ref{fig:bayes}): the black line is
 the MAP DRT (the Simple run), the blue line the mean of the samples, and the gray
 region the credible band. The narrower the band, the better the data determine the
-DRT. The band is conditional on the selected $\lambda$, the noise level and the
-basis; it does not include the uncertainty of the choice of $\lambda$.
+DRT. The band is conditional on the basis and its collocation grid, the selected
+$\lambda$, the noise level, and the series terms ($\Rinf$ and $L_0$ at their MAP
+values, or $L_0$ left out); it does not include the uncertainty of these choices.
+Good convergence diagnostics show that the chains sampled this posterior, not that
+another choice would give the same band.
 
 \begin{figure}[htbp]
   \centering
@@ -931,24 +1011,23 @@ basis; it does not include the uncertainty of the choice of $\lambda$.
 \end{figure}
 
 The run summary in \gui{Details} reports the number of chains and retained draws, the
-seed, the convergence diagnostics and the noise level. For Figure~\ref{fig:bayes}:
-\par\noindent\begin{minipage}{\linewidth}
-\begin{lstlisting}
-Exact HMC: 4 chain(s) x 500 retained draws (seed 12345), 4.0 s. R-hat 1.005,
-bulk ESS 1579, tail ESS 1372. Noise sigma 0.0527, 0.0527 (estimated from the residuals).
-\end{lstlisting}
-\end{minipage}\par
+seed, the convergence diagnostics and the noise level. The settings of
+Figure~\ref{fig:bayes} leave $4\times375=1500$ draws. An estimated noise level
+is a residual scale that includes model misfit, which can dominate on sharp peaks.
 An R-hat close to 1 means that the chains agree. If R-hat exceeds 1.01, or an
 effective sample size (ESS) is below 100 per chain, the run warns: increase
-\gui{Samples per chain} before interpreting the band.
+\gui{Samples per chain} and check the new run before interpreting the band.
 
 The run time depends on the number of draws and on the posterior. The chains run in
-parallel, so with free processor cores the time is that of one chain: 4\,s for the
-example above, but a minute or more for broad bases or long spectra. A PWL basis is
+parallel when workers are available. Broad bases or long spectra can take
+several minutes. A PWL basis is
 several times faster. On noiseless or nearly noiseless data, the selected $\lambda$
 can be so small that the sampler cannot move; the run then stops early with an
-error, the MAP DRT is still shown, and a fixed $\lambda$ (\gui{custom},
-$\lambda\ge10^{-6}$) solves the problem.
+error and the MAP DRT is still shown. A larger fixed $\lambda$ (\gui{custom})
+can help. If the message names nearly equal collocation times, try one of the
+remedies it names (a regular grid of the same span, the grid without one of the
+two times, or the data without one of the two frequencies) and compare the
+resulting fit with the original MAP.
 
 %---------------------------------------------------------------------
 \subsection{Hilbert Transform}\label{sec:bht}
@@ -983,7 +1062,13 @@ bound $\sigma_\lambda$ from below only, the evidence keeps rising as $\sigma_\la
 grows; $\sigma_n$ and $\sigma_\beta$ are then fitted again with $\sigma_\lambda$ at the
 upper end of the search, six decades above its centre, and that fit is kept when it is
 not worse (\code{optimizer_diagnostics[part]["sigma_lambda_at_limit"]} is True):
-$\sigma_\lambda$ at the limit means that the data do not bound it. The BHT always uses
+$\sigma_\lambda$ at the limit means that the data do not bound it. When that fit does not
+converge, it is repeated from the five starting points, and
+\code{optimizer_diagnostics[part]["sigma_lambda_limit_status"]} records the outcome:
+\code{"at_limit"} (the fit at the limit is not worse and is kept), \code{"interior"} (it
+converged and is worse, so the data bound $\sigma_\lambda$) or \code{"undetermined"} (it
+did not converge from any start; the fit inside the search is kept and the run warns).
+The BHT always uses
 both parts of the data and selects no $\lambda$: the \gui{Fitted Data} and
 \gui{Parameter Selection Method} options do not apply, the \gui{$\lambda$ used} field
 reads \emph{n/a (BHT)}, and the $\Rinf$ field shows the series resistance of the BHT
@@ -1083,7 +1168,9 @@ $\ln\tau$ to the DRT,
   \gamma(\tau) \approx \sum_{k=1}^{N}
   \sigma_{f,k}^2\exp\!\left(-\frac{(\ln\tau-c_k)^2}{2w_k^2}\right),
 \end{equation}
-after a Simple run with the current settings. Set \gui{Peak Count} and click
+after a Simple run with the current settings. The fit error measures agreement with the
+regularized DRT. A small error does not establish how many processes are present.
+Set \gui{Peak Count} and click
 \gui{Peak Fit}. The \gui{Fitting objective} is
 \begin{itemize}
   \item \gui{Separate peaks}: the $N$ Gaussians are fitted one after the
@@ -1097,7 +1184,8 @@ after a Simple run with the current settings. Set \gui{Peak Count} and click
   many;
   \item \gui{Combined fit} (default): the $N$ Gaussians are placed as by
   \gui{Separate peaks} with \gui{Most prominent}, and their sum is then fitted to the
-  whole DRT. Use it for overlapping processes. \gui{Peak selection} does not apply
+  whole DRT. Use it for overlapping processes; a close fit does not show that it has
+  separated them (see below). \gui{Peak selection} does not apply
   to it; the run warns when another entry than \gui{Most prominent} is chosen.
 \end{itemize}
 \gui{Peak Count} is at most $\min(10,\lfloor N_f/3\rfloor)$ for the $N_f$ fitted
@@ -1114,12 +1202,18 @@ parameters; a larger count is reported in a dialog and no run starts.
 The fit is a sequence of bounded least-squares fits, and it is deterministic. A
 process that is only a shoulder of a larger peak is fitted as well: where the residual
 has no maximum, its largest positive value starts the next Gaussian. Asking for more
-peaks than the DRT leaves positive residual for stops the run with an error. The relative error of the fit is reported, and the run warns above
-25\,\%. The fitted peaks are shown on the DRT (Figure~\ref{fig:peaks}). The status
+peaks than the DRT leaves positive residual for stops the run with an error. The relative
+error of the fit against the ridge DRT is reported, and the run warns above 25\,\%. It says
+how closely the Gaussians follow that curve, not whether they are the processes of the cell:
+for two ZARCs of $30\,\Omega$ at 1\,ms and $15\,\Omega$ at 1\,s with $\varphi=0.4$, whose DRT has
+a single maximum, two combined Gaussians reproduce the ridge DRT to 4.87\,\% and put
+$6.59\,\Omega$ at 0.544\,ms and $38.50\,\Omega$ at 17.95\,ms. The fitted peaks are shown on the DRT (Figure~\ref{fig:peaks}). The status
 bar names them, for example ``2 Gaussian peak(s) fitted to the DRT, at tau = 0.1,
 1.62 s.'', and \gui{Details} lists each peak, by increasing $\tau$, with its centre
-$\tau$, height, width (in decades and in $\ln\tau$) and area, and the relative error of
-the fit.
+$\tau$, height, width (in decades and in $\ln\tau$), area and whether it was seeded on a
+maximum of the DRT or on the residual, and the relative error of the fit against the ridge
+DRT. The exported peak table and the metadata record the same origin as
+\texttt{seed\_origin} (\texttt{drt\_maximum} or \texttt{residual}).
 
 \begin{figure}[htbp]
   \centering
@@ -1157,7 +1251,8 @@ Every table starts with key/value rows that describe the run (the fitted $L_0$ a
 $\Rinf$, the shape factor and the $\lambda$ selection), followed by a header line and
 the data. Every exported file, including figures, is accompanied by a file
 \texttt{<name>.metadata.json} that records the package version, the date, all options
-of the run, the fitted $\lambda$, $\Rinf$ and $L_0$, the $\lambda$ selection (with the
+of the run, the unit of the impedance values (\texttt{impedance\_unit}), the fitted
+$\lambda$, $\Rinf$ and $L_0$, the $\lambda$ selection (with the
 $\lambda$ of the requested selector before any fallback), the noise level, any warnings
 and notes, and, for a Simple, Bayesian or peak run, the state of the $\tau$ grid: the
 end flag and levels, the extension proposed, the $\lambda$ sensitivity with the stability of each peak, and the grid
@@ -1185,21 +1280,25 @@ names.
 
 For a Simple run, the table has the columns \texttt{L}, \texttt{R}, \texttt{tau} and
 \texttt{gamma} (Listing~\ref{lst:drt}); \texttt{L} and \texttt{R} repeat the fitted
-$L_0$ and $\Rinf$ on every row.
+$L_0$ and $\Rinf$ on every row. In the rows above the header, the third cell of the
+\texttt{L} row says how $L_0$ was treated (\texttt{fitted}, \texttt{excluded} or
+\texttt{discarded}) and that of the \texttt{R} row gives the unit of the table
+($\Omega$ or, for example, $\Omega$\,cm$^2$, written as in the metadata file), so that the table states both without its
+metadata file; these cells were empty before 2.5.3.
 
 \par\noindent\begin{minipage}{\linewidth}
 \begin{lstlisting}[caption={Beginning of the DRT export of a Simple run.},label={lst:drt},captionpos=b]
-L,0.0,,
-R,10.11560852367457,,
+L,0.0,fitted,
+R,10.115608523676501,Ω,
 rbf_shape_control,FWHM Coefficient,,
 rbf_shape_value,0.5,,
 effective_epsilon,3.615738735088975,,
 lambda_selection_requested_method,mGCV,,
 lambda_selection_effective_method,mGCV,,
-lambda_selected,0.0002498575860379554,,
+lambda_selected,0.0002498575475186026,,
 L,R,tau,gamma
-0.0,10.11560852367457,3.162277660168379e-07,2.6343262658545002e-08
-0.0,10.11560852367457,3.2443286780554207e-07,5.647225993814812e-08
+0.0,10.115608523676501,3.162277660168379e-07,2.634326263075588e-08
+0.0,10.115608523676501,3.2443286780554207e-07,5.647225987857636e-08
 \end{lstlisting}
 \end{minipage}\par
 
@@ -1209,21 +1308,22 @@ the chains, the seed, the diagnostics and the noise level, and the columns are
 \texttt{Lowerbound} (Listing~\ref{lst:bayes}).
 
 \par\noindent\begin{minipage}{\linewidth}
-\begin{lstlisting}[caption={Excerpt of the DRT export of a Bayesian run.},label={lst:bayes},captionpos=b]
+\begin{lstlisting}[caption={Excerpt of the DRT export of a Bayesian run (the warning and the numbers of the last row are shortened here).},label={lst:bayes},captionpos=b]
 ...
 credible_level,0.95,,,
 bayesian_sampler,hmc,,,
+bayesian_proposal_acceptance_rate,nan,,,
 bayesian_n_chains,4,,,
-bayesian_draws_per_chain,500,,,
+bayesian_draws_per_chain,375,,,
 bayesian_seed,12345,,,
-bayesian_rhat_max,1.0050166377393326,,,
-bayesian_ess_bulk_min,1578.7365032689452,,,
-bayesian_ess_tail_min,1372.1895938189896,,,
-bayesian_sigma_n,0.052709217005442184;0.052709217005442184,,,
+bayesian_rhat_max,1.0059259748857254,,,
+bayesian_ess_bulk_min,1184.2819382237958,,,
+bayesian_ess_tail_min,1056.359368974127,,,
+bayesian_sigma_n,0.05118451284327716;0.05118451284327716,,,
 bayesian_sigma_n_estimated,True,,,
-bayesian_warnings,,,,
+bayesian_warnings,"The DRT has not decayed at the fastest ...",,,,
 tau,MAP,Mean,Upperbound,Lowerbound
-3.162277660168379e-07,2.6343262658545e-08,8.149169503911e-09,1.9498981566e-08,3.677178e-10
+3.16228e-07,2.63433e-08,1.31979e-08,2.33627e-08,1.73310e-09
 \end{lstlisting}
 \end{minipage}\par
 
@@ -1243,8 +1343,8 @@ same peaks under \texttt{diagnostics}, \texttt{peaks}. For the example spectrum 
 \noindent\begin{minipage}{\linewidth}
 \begin{lstlisting}
 peak_number,peak_height_ohm,mu_ln_tau,sigma_ln_tau,tau_peak_s,...
-1,21.54829052329616,-2.3004780171122365,0.8321489072359839,0.10021092973261717,...
-2,1.5453359492745102,0.483790780148199,0.5601975099053471,1.622212211146875,...
+1,21.45034665326471,-9.20647120876095,0.8450721019831136,0.00010038766580904063,...
+2,14.855290276531042,-2.309281242826632,0.8637850647200861,0.09933262194215627,...
 \end{lstlisting}
 \end{minipage}\par
 
@@ -1270,13 +1370,13 @@ imaginary parts of the fitted impedance) and \texttt{Z\_re\_res} and
 $\lambda$ rows (Listing~\ref{lst:eis}).
 
 \par\noindent\begin{minipage}{\linewidth}
-\begin{lstlisting}[caption={Beginning of the EIS fit export of a Simple run.},label={lst:eis},captionpos=b]
+\begin{lstlisting}[caption={Beginning of the EIS fit export of a Simple run on the default grid.},label={lst:eis},captionpos=b]
 lambda_selection_requested_method,mGCV,,,
 lambda_selection_effective_method,mGCV,,,
-lambda_selected,0.00030405535072965307,,,
+lambda_selected,0.0003040553508046642,,,
 freq,mu_Z_re,mu_Z_im,Z_re_res,Z_im_res
-0.01,94.81826060251768,-0.5686815002021451,-0.0452637124,0.0277849638
-0.012589254117941675,94.78182765720668,-0.6821667602969665,0.0192410592,0.0131532678
+0.01,94.81826060251792,-0.5686815002020051,-0.0452637124,0.0277849638
+0.012589254117941675,94.78182765720683,-0.6821667602970332,0.0192410592,0.0131532678
 \end{lstlisting}
 \end{minipage}\par
 
@@ -1292,16 +1392,16 @@ of the Hilbert transform (Listing~\ref{lst:bht}).
 \begin{lstlisting}[caption={Beginning of the EIS export of a BHT run (the numbers of the last row are shortened here).},label={lst:bht},captionpos=b]
 bht_status,ok,,,,,,,
 bht_message,,,,,,,,
-s_res_re,1.0,1.0,1.0,,,,,
-s_res_im,0.7777777777777778,0.9629629629629629,1.0,,,,,
-s_mu_re,0.9966623328802463,,,,,,,
-s_mu_im,0.9955488688847443,,,,,,,
-s_HD_re,0.5595985889116921,,,,,,,
-s_HD_im,0.5961158493410035,,,,,,,
-s_JSD_re,0.7637654173166558,,,,,,,
-s_JSD_im,0.740509088237532,,,,,,,
+s_res_re,0.35802469135802467,0.8765432098765432,0.9876543209876543,,,,,
+s_res_im,0.7283950617283951,0.9506172839506173,0.9876543209876543,,,,,
+s_mu_re,0.9989470484385944,,,,,,,
+s_mu_im,0.9960743172223132,,,,,,,
+s_HD_re,0.3709549821005007,,,,,,,
+s_HD_im,0.5551808090983599,,,,,,,
+s_JSD_re,0.5053498445323887,,,,,,,
+s_JSD_im,0.6785439496229948,,,,,,,
 freq,mu_Z_re,mu_Z_im,mu_H_re,mu_H_im,Z_H_re_band,Z_H_im_band,Z_H_re_res,Z_H_im_res
-0.01,94.852,-0.59236,94.322,-0.87616,0.65442,0.63521,-0.54168,-0.27969
+0.01,94.853,-0.59278,94.567,-0.89279,0.15192,0.67170,-0.29663,-0.29632
 \end{lstlisting}
 \end{minipage}\par
 
@@ -1310,7 +1410,8 @@ freq,mu_Z_re,mu_Z_im,mu_H_re,mu_H_im,Z_H_re_band,Z_H_im_band,Z_H_re_res,Z_H_im_r
 %---------------------------------------------------------------------
 
 \gui{Figure} saves the current view as a PNG file, with its
-\texttt{.metadata.json} file. The save button of the toolbar below the plot
+\texttt{.metadata.json} file; the PNG embeds the same metadata. A figure saved before
+any run records the unit of the imported spectrum. The save button of the toolbar below the plot
 (Section~\ref{sec:plotting}) saves the view in other formats, such as PDF or SVG, without metadata.
 
 %=====================================================================
@@ -1326,7 +1427,7 @@ from pyDRTtools import run_simple, run_bayesian, run_bht_consistency, run_peak_a
 from pyDRTtools.io import export_drt, export_eis
 
 result = run_simple("2ZARC3.csv", rbf_type="Gaussian", cv_type="mGCV")
-print(result.lambda_value, result.resistance)      # 0.00025, 10.12
+print(result.lambda_value, result.resistance)      # 0.000304, 9.887 (default grid)
 export_drt(result, "drt.csv")
 export_eis(result, "eis_fit.csv")
 
@@ -1346,12 +1447,15 @@ pyDRTtools batch data/*.csv --output-dir bands --method bayesian --seed 123
 pyDRTtools batch --help
 \end{lstlisting}
 \end{minipage}\par
-The output folder holds \texttt{batch\_summary.csv}, with one row per spectrum (its
-last columns give the state of the $\tau$ grid: \texttt{edge\_peak},
+The output folder holds \texttt{batch\_summary.csv}, with one row per spectrum.
+The grid diagnostics include \texttt{edge\_peak},
 \texttt{edge\_level\_fast}, \texttt{grid\_moved\_fraction\_fast},
 \texttt{grid\_moved\_resistance\_fast}, \texttt{grid\_peak\_shift\_decades},
-\texttt{unstable\_peaks}, \texttt{requested\_lambda} and \texttt{n\_notes}), and
-one folder per spectrum with \texttt{drt.csv}, \texttt{eis\_fit.csv} and
+\texttt{unstable\_peaks}, \texttt{requested\_lambda} and \texttt{n\_notes}.
+The final columns give \texttt{impedance\_unit}, the unit of the resistances, and the series terms
+\texttt{inductance\_mode}, \texttt{discarded\_inductive\_points} and
+\texttt{relative\_residual}. Each spectrum has a folder with
+\texttt{drt.csv}, \texttt{eis\_fit.csv} and
 \texttt{metadata.json}. The documentation in the \texttt{docs} folder of the source
 and the tutorial notebook in \texttt{tutorial} describe the scripting interface in
 full.
@@ -1380,8 +1484,9 @@ them agree, choose \gui{$\tau$ = 1/f (legacy)} with the extension \texttt{0; 0}
   \code{tau_mode="1/(2pi f)"} and a custom \code{tau_grid}; \code{tau_grid}
   \code{'reciprocal_frequency'}, \code{'characteristic_time'} and a custom range).
   \item Custom range: at least 1 point per decade and at most 2000 nodes in both
-  tools (\texttt{-{}-tau-grid} takes $N$ from 2 to 2000; a \code{tau_grid} array
-  passed to the functions is not limited).
+  tools (\texttt{-{}-tau-grid} takes $N$ from 2 to 2000; in pyDRTtools every
+  collocation grid has at most 2000 nodes, a \code{tau_grid} array passed to the
+  functions included).
   \item The fit. With the same settings the two tools return the same result
   (Table~\ref{tab:drttools-fit}); $\Rinf$ agrees to $10^{-9}\,\Omega$ or better in
   all seven cases.
@@ -1409,7 +1514,7 @@ them agree, choose \gui{$\tau$ = 1/f (legacy)} with the extension \texttt{0; 0}
   \texttt{peak\_number}, \texttt{peak\_height\_ohm}, \texttt{mu\_ln\_tau},
   \texttt{sigma\_ln\_tau}, \texttt{tau\_peak\_s} and
   \texttt{characteristic\_frequency\_peak\_hz}; pyDRTtools adds
-  \texttt{peak\_area\_ohm}.
+  \texttt{peak\_area\_ohm} and \texttt{seed\_origin}.
   \item The edge-peak warning: a maximum with a prominence of at least 5\,\% of
   $\max\gamma$ within 2 FWHM of the basis of a grid end, at most a quarter of the
   grid span in $\ln\tau$. pyDRTtools also flags the fast end when the DRT coefficient

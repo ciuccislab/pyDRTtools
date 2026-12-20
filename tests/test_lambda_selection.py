@@ -777,6 +777,39 @@ class _UpwardScorer:
         return mean, np.full(log_lambda.shape, 0.01)
 
 
+class _TieScorer:
+    """GCV falling to the lower end; blocked held-out loss low up to ``lower`` and high above it, so that its
+    one-SE rule selects the grid node at ``lower`` itself."""
+
+    def __init__(self, lower):
+        self.lower = lower
+
+    def gcv(self, log_lambda):
+        return 1.0 + 1e-3 * log_lambda
+
+    mgcv = rgcv = kfold = gcv
+
+    def blocked_kfold_1se(self, lambdas):
+        lambdas = np.asarray(lambdas)
+        return np.where(lambdas <= self.lower * (1.0 + 1e-9), 0.0, 1.0), np.full(lambdas.shape, 0.01)
+
+
+@pytest.mark.parametrize("lower", [1e-8, 1e-7, 1e-6, 1e-5, 1e-4, 1e-3])
+def test_a_fallback_that_selects_the_lower_end_itself_is_decided_the_same_way_for_every_interval(lower):
+    # Regression. The scan returns exp(log(lower)), which lies a few units in the last place below or above
+    # ``lower`` (1e-8: 9.999999999999982e-09 with NumPy 2.5.5, 1.0000000000000018e-08 with NumPy 1.26.0 on Linux;
+    # 1e-6: 1.0000000000000004e-06 with both), and the blocked grid holds ``lower`` exactly. "auto" used the
+    # blocked-kf-1se selection only if it was larger as a float, so the same tie was a fallback for one interval
+    # and none for another, and for the default interval on one platform and not on another (Boundary20 C06
+    # under mGCV: the test of its fallback failed on Linux with NumPy 1.26.0). A tie now counts as the
+    # blocked-kf-1se selection, as it did for the default interval on the stacks of the golden outputs.
+    with expected_warnings(FALLBACK_USED.format("GCV")):
+        selection = select_lambda("GCV", _TieScorer(lower), (lower, 1e2))
+    assert (selection.requested_method, selection.effective_method) == ("GCV", "blocked-kf-1se")
+    assert selection.fallback == "used" and selection.lambda_ == lower
+    assert abs(np.log(selection.requested_lambda / lower)) <= brent_resolution(np.log(lower))
+
+
 def test_auto_keeps_a_lower_end_selection_whose_fallback_runs_to_the_upper_end():
     scorer = _UpwardScorer()
     with expected_warnings(UNUSED_FALLBACK, LOWER_END.format("GCV")) as caught:
@@ -822,7 +855,9 @@ def test_requested_lambda_is_summarised_and_described_when_a_fallback_replaced_i
     assert custom.describe() == "lambda = 0.001 (custom)."
     replaced = LambdaSelection(6.3, "blocked-kf-1se", requested_method="mGCV", requested_lambda=1e-8)
     assert replaced.summary()["requested_lambda"] == 1e-8 and replaced.summary()["lambda"] == 6.3
-    assert replaced.describe() == "lambda = 6.3 (blocked-kf-1se; mGCV selected 1e-08)."
+    assert replaced.describe() == (
+        "lambda = 6.3 (blocked-kf-1se, by fallback from the requested mGCV, which selected 1e-08)."
+    )
 
 
 @pytest.mark.parametrize("case_id", ["C07", pytest.param("C19", marks=pytest.mark.slow)])
@@ -1336,6 +1371,18 @@ def test_envelope_flags_a_supplied_noise_far_from_the_plug_in_estimate(name, sig
     lower, upper = suggestion.sigma_ratio_bounds
     assert lower < 1.0 < upper and suggestion.sigma_mismatch is flagged
     assert suggestion.at_grid_minimum is at_end and (suggestion.lambda_ == suggestion.grid[0]) == at_end
+
+
+def test_on_a_noise_free_sharp_rc_the_residual_scale_of_the_noise_check_is_model_misfit():
+    """Characterization (N1): the ideal RC of the envelope review (0.3 Ω + 1 Ω with tau = 0.1 s, 41 frequencies)
+    without noise. A default run without σ_n already leaves a residual scale above 5e-3 Ω (measured 0.00652 Ω), as
+    large as the 0.00638 Ω reported with 0.001 Ω of noise: the number measures misfit as well as noise."""
+    freq = np.logspace(4, -2, 41)
+    z = 0.3 + 1 / (1 + 1j * 2 * np.pi * freq * 0.1)
+    sigma_n = 1e-5
+    suggestion = suggest_lambda_by_envelope(api.EIS_object(freq, z.real, z.imag, imaginary="Zpp"), sigma_n=sigma_n)
+    (ratio,) = suggestion.sigma_ratio
+    assert ratio * sigma_n > 5e-3 and suggestion.sigma_mismatch
 
 
 def test_envelope_flags_a_noise_level_below_the_fit_error_of_an_exact_spectrum():

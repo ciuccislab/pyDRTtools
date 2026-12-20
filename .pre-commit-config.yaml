@@ -1,3 +1,4 @@
+# Ruff on every commit, with the configuration of pyproject.toml: pre-commit install
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.15.22

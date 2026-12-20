@@ -1,13 +1,15 @@
 """Bayesian Hilbert transform: distances, hyperparameters, runner and public API."""
 
+import json
 import logging
+import re
 import warnings
 from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
 import pytest
-from conftest import EXAMPLE, ROOT, zarc_entry, zarc_impedance
+from conftest import EXAMPLE, ROOT, expected_warnings, zarc_entry, zarc_impedance
 from scipy import integrate
 from scipy.stats import multivariate_normal, norm
 
@@ -319,7 +321,7 @@ def test_nmll_log_fct_matches_nmll_fct_and_penalizes_degenerate_theta():
     assert np.isfinite(penalty) and penalty > 1e9
 
 
-def test_nmll_is_the_gaussian_evidence_with_equilibrated_log_determinants():
+def test_nmll_is_the_gaussian_evidence():
     Z, A_nuis, A_DRT, _, M = _toy_problem()
     A, M = np.column_stack((A_nuis, A_DRT)), np.pad(M, ((1, 0), (1, 0)))
     for theta in ([0.3, 1.2, 0.7], [0.02, 30.0, 0.05]):
@@ -329,6 +331,54 @@ def test_nmll_is_the_gaussian_evidence_with_equilibrated_log_determinants():
         covariance = 0.5 * (covariance + covariance.T)
         expected = -multivariate_normal(np.zeros(Z.size), covariance).logpdf(Z)
         assert BHT.NMLL_fct(np.array(theta), Z, A, M) == pytest.approx(expected, rel=1e-9)
+
+
+def test_the_nmll_keeps_sigma_beta_on_the_null_space_of_the_penalty():
+    """The bounded fixture where sigma_beta / sigma_lambda is large: on the null space of its first-difference penalty
+    the prior precision is 1 / sigma_beta^2 alone, which a sum with M / sigma_lambda^2 loses to round-off. The NMLL is
+    that of exact arithmetic there, so it rises with sigma_beta and the false optimum B of 2.5.1 lies above the fit A.
+    """
+    problems = {}
+    for legacy_prior in (False, True):
+        Z, A_nuis, A_DRT, _, M = _smooth_problem()
+        y, A, M_used, _ = BHT._evidence_problem(Z, A_nuis, A_DRT, M, legacy_prior)
+        scale, center = _scale_and_center(Z, A_nuis, A_DRT, M, legacy_prior)
+        problems[legacy_prior] = (y / scale, A, M_used), scale, center
+    (flat, scale, center), (legacy, _, legacy_center) = problems[False], problems[True]
+    A_fit = np.array([0.010531, 2.830623, 0.003943]) / scale
+    B = np.array([1.618506e-02, 2.309931e04, 4.286436e-06]) / scale  # sigma_beta / sigma_lambda = 5.4e9
+
+    def corner(tanh_u, at=center):
+        """The point of the search box at ``tanh(u)`` of each hyperparameter."""
+        return np.exp(at + BHT._LOG_HALF_RANGE * np.array(tanh_u))
+
+    # Equation (32) evaluated in 80-digit decimal arithmetic on the stored data, design and penalty (divided by the
+    # RMS scale), to 12 digits. Besides A and B: sigma_beta / scale from 1 to 1e6 at sigma_n and sigma_lambda of B;
+    # the points of the search where 2.5.1 erred most, by 68 % (flat) and 240 % (legacy); and the one where it errs
+    # by 8 % once 1/2 log|W| alone is exact, as K_agm loses the same term.
+    cases = {
+        "A": (flat, A_fit, -37.9547582728),
+        "B": (flat, B, -28.9325478192),
+        "sigma_beta 1": (flat, np.r_[B[0], 1.0, B[2]], -37.4279420726),
+        "sigma_beta 1e2": (flat, np.r_[B[0], 1e2, B[2]], -33.2237744901),
+        "sigma_beta 1e4": (flat, np.r_[B[0], 1e4, B[2]], -28.6186444045),
+        "sigma_beta 1e6": (flat, np.r_[B[0], 1e6, B[2]], -24.0134742225),
+        "flat (0, 1, -1)": (flat, corner([0.0, 1.0, -1.0]), -21.0500358196),
+        "flat (1, 0.9, -1)": (flat, corner([1.0, 0.9, -1.0]), 114.806576267),
+        "legacy (0, 1, -0.99)": (legacy, corner([0.0, 1.0, -0.99], legacy_center), -5.85901922189),
+    }
+    nmll = {name: BHT.NMLL_fct(theta, *problem) for name, (problem, theta, _) in cases.items()}
+    # rel=1e-9 is the tie tolerance of the search (_NMLL_TIE_RTOL): an error below it cannot change which fit is kept.
+    # Over the whole search box of both fixtures the error is at most 2.6e-13, at these points below 5e-15.
+    wrong = [
+        f"{name}: {nmll[name]!r}, reference {reference!r}"
+        for name, (_, _, reference) in cases.items()
+        if nmll[name] != pytest.approx(reference, rel=1e-9)
+    ]
+    assert not wrong, "\n".join(wrong)
+    # 2.5.1 put B 0.25 below A, and gave -38.2003 from sigma_beta 1e4 on.
+    assert nmll["B"] > nmll["A"] + 9.0
+    assert np.all(np.diff([nmll[f"sigma_beta {s}"] for s in ("1", "1e2", "1e4", "1e6")]) > 0.0)
 
 
 def test_the_noise_floor_binds_only_below_the_free_fit():
@@ -453,11 +503,11 @@ def test_ht_single_est_keeps_the_lowest_nmll_of_five_starts(monkeypatch, objecti
 
 # A limit fit within 1e-9 (relative) of the best start is a tie and goes to the limit; 1e-8 worse does not.
 @pytest.mark.parametrize(
-    ("limit_objective", "at_limit"),
-    [(0.5, True), (1.0, True), (1.0 + 5e-10, True), (1.0 + 1e-8, False), (1.5, False), (None, False)],
+    ("limit_objective", "status"),
+    [(0.5, "at_limit"), (1.0, "at_limit"), (1.0 + 5e-10, "at_limit"), (1.0 + 1e-8, "interior"), (1.5, "interior")],
 )
 def test_sigma_lambda_goes_to_the_limit_unless_that_fit_is_worse_than_the_best_start(
-    monkeypatch, limit_objective, at_limit
+    monkeypatch, limit_objective, status
 ):
     """sigma_n and sigma_beta are fitted again from the best start with sigma_lambda at the upper end of the search."""
     Z, A_nuis, A_DRT, A_H, M = _toy_problem()
@@ -468,12 +518,7 @@ def test_sigma_lambda_goes_to_the_limit_unless_that_fit_is_worse_than_the_best_s
         if len(x0) == 3:
             return SimpleNamespace(x=np.array([0.1, 0.2, 0.3]), fun=1.0, success=True, message="start", nit=1, nfev=1)
         return SimpleNamespace(
-            x=np.array([0.4, 0.5]),
-            fun=limit_objective or 0.0,
-            success=limit_objective is not None,
-            message="limit",
-            nit=2,
-            nfev=3,
+            x=np.array([0.4, 0.5]), fun=limit_objective, success=True, message="limit", nit=2, nfev=3
         )
 
     monkeypatch.setattr(BHT, "minimize", fake_minimize)
@@ -482,17 +527,107 @@ def test_sigma_lambda_goes_to_the_limit_unless_that_fit_is_worse_than_the_best_s
     np.testing.assert_array_equal(calls[5][0], [0.1, 0.2])
     assert calls[5][1] == calls[0][1][:2]
     diagnostics = out["optimizer_diagnostics"]
-    assert diagnostics["sigma_lambda_at_limit"] is at_limit
-    if at_limit:
-        limit = _sigma_lambda_limit(Z, A_nuis, A_DRT, M)
-        assert out["theta"][2] == pytest.approx(limit, rel=1e-12)
-        with np.errstate(divide="ignore", invalid="ignore"):  # u of sigma_lambda at the limit is infinite
-            u = _u_of(out["theta"], Z, A_nuis, A_DRT, M)
-        np.testing.assert_allclose(u[:2], [0.4, 0.5], rtol=1e-9)
-        assert (diagnostics["objective"], diagnostics["message"]) == (limit_objective, "limit")
+    assert diagnostics["sigma_lambda_limit_status"] == status
+    assert diagnostics["sigma_lambda_at_limit"] is (status == "at_limit")
+    if status == "at_limit":
+        _assert_returned(out, Z, A_nuis, A_DRT, M, [0.4, 0.5], limit_objective, "limit")
     else:
-        np.testing.assert_allclose(_u_of(out["theta"], Z, A_nuis, A_DRT, M), [0.1, 0.2, 0.3], rtol=1e-9)
-        assert (diagnostics["objective"], diagnostics["message"]) == (1.0, "start")
+        _assert_returned(out, Z, A_nuis, A_DRT, M, [0.1, 0.2, 0.3], 1.0, "start")
+
+
+def _assert_returned(out, Z, A_nuis, A_DRT, M, u, objective, message):
+    """The mocked fit ``out`` returns: its ``u`` (two coordinates at the limit of sigma_lambda), NMLL and message."""
+    diagnostics = out["optimizer_diagnostics"]
+    assert (diagnostics["objective"], diagnostics["message"]) == (objective, message)
+    if len(u) == 2:
+        assert out["theta"][2] == pytest.approx(_sigma_lambda_limit(Z, A_nuis, A_DRT, M), rel=1e-12)
+    with np.errstate(divide="ignore", invalid="ignore"):  # u of sigma_lambda at the limit is infinite
+        np.testing.assert_allclose(_u_of(out["theta"], Z, A_nuis, A_DRT, M)[: len(u)], u, rtol=1e-9)
+
+
+# The warning of a branch whose fit with sigma_lambda at the limit failed from every start; the braces take the branch.
+UNDETERMINED = (
+    "The BHT fit{} with sigma_lambda at the upper end of its search did not converge, so whether the data bound "
+    "sigma_lambda is undetermined; the fit with sigma_lambda inside the search is kept."
+)
+
+
+def _limit_fit(outcome, k):
+    """The ``k``-th mocked fit with sigma_lambda at the limit: ``"failed"``, ``"penalty"``, or valid at that NMLL."""
+    x, message = np.array([0.1 + 0.1 * k, 0.5 - 0.1 * k]), f"limit {k}"
+    if outcome == "failed":  # an NMLL below that of the free fit: only the failure keeps it out
+        return SimpleNamespace(x=x, fun=0.1, success=False, message=message, nit=0, nfev=9)
+    fun = BHT._NMLL_PENALTY if outcome == "penalty" else outcome
+    return SimpleNamespace(x=x, fun=fun, success=True, message=message, nit=2, nfev=3)
+
+
+# The fits with sigma_lambda at the limit after a free fit at NMLL 1.0: the first attempt, then the five retries.
+@pytest.mark.parametrize(
+    ("outcomes", "status", "chosen"),
+    [
+        (["failed"] * 6, "undetermined", None),
+        (["penalty"] * 6, "undetermined", None),
+        (["failed", 10.0, "failed", 0.8, 0.8, 0.9], "at_limit", 3),
+        (["failed", 2.0, 3.0, 1.5, 1.0 + 1e-8, 4.0], "interior", None),
+    ],
+    ids=["failed", "penalty", "lowest-valid-retry", "every-retry-worse"],
+)
+def test_a_failed_fit_at_the_limit_is_retried_from_every_start(monkeypatch, outcomes, status, chosen):
+    """A failed fit with sigma_lambda at the limit says nothing about the data: the limit is fitted again from the five
+    starts and the lowest valid NMLL decides, the earliest on a tie, not the first fit that converges. Without a valid
+    fit the check is undetermined: the free fit is kept and one warning says so."""
+    Z, A_nuis, A_DRT, A_H, M = _toy_problem()
+    calls = []
+
+    def fake_minimize(fun, x0, **kwargs):
+        calls.append((np.array(x0), kwargs["bounds"]))
+        if len(x0) == 3:
+            return SimpleNamespace(x=np.array([0.1, 0.2, 0.3]), fun=1.0, success=True, message="start", nit=1, nfev=1)
+        return _limit_fit(outcomes[len(calls) - 6], len(calls) - 6)
+
+    monkeypatch.setattr(BHT, "minimize", fake_minimize)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        out = BHT.HT_single_est(Z, A_nuis, A_DRT, A_H, M)
+    # 5 free fits, the first attempt from the best start, 5 retries from u = 0 and the Halton starts
+    assert len(calls) == 11
+    np.testing.assert_array_equal(calls[5][0], [0.1, 0.2])
+    np.testing.assert_array_equal([x0 for x0, _ in calls[6:]], np.vstack((np.zeros(2), BHT._EXTRA_STARTS[:, :2])))
+    assert all(bounds == calls[0][1][:2] for _, bounds in calls[5:])
+    diagnostics = out["optimizer_diagnostics"]
+    assert diagnostics["sigma_lambda_limit_status"] == status
+    assert diagnostics["sigma_lambda_at_limit"] is (status == "at_limit")
+    if status == "at_limit":
+        returned = _limit_fit(outcomes[chosen], chosen)
+        _assert_returned(out, Z, A_nuis, A_DRT, M, returned.x, returned.fun, returned.message)
+    else:
+        _assert_returned(out, Z, A_nuis, A_DRT, M, [0.1, 0.2, 0.3], 1.0, "start")
+    warned = [(RuntimeWarning, UNDETERMINED.format(""))] if status == "undetermined" else []
+    assert [(record.category, str(record.message)) for record in caught] == warned
+
+
+def test_a_run_whose_fits_at_the_limit_fail_reports_both_branches_undetermined(monkeypatch):
+    """The fits with sigma_lambda at the limit fail and the free fits run as usual: the run is ok, each branch warns
+    that whether the data bound sigma_lambda is undetermined, and the export keeps that status."""
+    minimize = BHT.minimize
+
+    def fail_at_the_limit(fun, x0, **kwargs):
+        if len(x0) == 2:
+            return SimpleNamespace(x=np.array(x0), fun=0.0, success=False, message="ABNORMAL: ", nit=0, nfev=1)
+        return minimize(fun, x0, **kwargs)
+
+    monkeypatch.setattr(BHT, "minimize", fail_at_the_limit)
+    texts = tuple(UNDETERMINED.format(f" of the {part} part") for part in ("real", "imaginary"))
+    with expected_warnings(*map(re.escape, texts)) as caught:
+        result = api.run_bht_consistency(_zarc_entry(), rbf_type="PWL")
+    assert [(record.category, str(record.message)) for record in caught] == [(RuntimeWarning, text) for text in texts]
+    assert (result.status, result.warnings) == ("ok", texts)
+    for branch in ("real", "imag"):
+        diagnostics = result.optimizer_diagnostics[branch]
+        assert diagnostics["sigma_lambda_limit_status"] == "undetermined"
+        assert diagnostics["sigma_lambda_at_limit"] is False
+    exported = json.loads(json.dumps(export_metadata(result)))["diagnostics"]
+    assert exported["sigma_lambda_limit_status"] == {"real": "undetermined", "imag": "undetermined"}
 
 
 @pytest.mark.parametrize("legacy_prior", [False, True], ids=["flat", "legacy"])
@@ -501,25 +636,58 @@ def test_sigma_lambda_stays_inside_the_search_where_the_data_bound_it(legacy_pri
     Z, A_nuis, A_DRT, A_H, M = _smooth_problem()
     out = BHT.HT_single_est(Z, A_nuis, A_DRT, A_H, M, legacy_prior=legacy_prior)
     limit = _sigma_lambda_limit(Z, A_nuis, A_DRT, M, legacy_prior)
-    assert out["optimizer_diagnostics"]["sigma_lambda_at_limit"] is False
+    diagnostics = out["optimizer_diagnostics"]
+    assert diagnostics["sigma_lambda_at_limit"] is False and diagnostics["sigma_lambda_limit_status"] == "interior"
     assert out["theta"][2] < 1e-6 * limit
     y, A, M_used, _ = BHT._evidence_problem(Z, A_nuis, A_DRT, M, legacy_prior)
     scale = np.linalg.norm(y) / np.sqrt(y.size)
     at_limit = BHT.NMLL_fct(np.r_[out["theta"][:2], limit] / scale, y / scale, A, M_used)
-    assert at_limit > out["optimizer_diagnostics"]["objective"] + 1.0
+    assert at_limit > diagnostics["objective"] + 1.0
     # Under the identity penalty of the toy problem the data do not bound sigma_lambda.
     Z, A_nuis, A_DRT, A_H, M = _toy_problem()
     out = BHT.HT_single_est(Z, A_nuis, A_DRT, A_H, M, legacy_prior=legacy_prior)
-    assert out["optimizer_diagnostics"]["sigma_lambda_at_limit"] is True
+    diagnostics = out["optimizer_diagnostics"]
+    assert diagnostics["sigma_lambda_at_limit"] is True and diagnostics["sigma_lambda_limit_status"] == "at_limit"
     assert out["theta"][2] == pytest.approx(_sigma_lambda_limit(Z, A_nuis, A_DRT, M, legacy_prior), rel=1e-12)
 
 
-def test_the_fit_is_invariant_to_the_impedance_unit():
-    Z, A_nuis, A_DRT, A_H, M = _toy_problem()
-    ohm = BHT.HT_single_est(Z, A_nuis, A_DRT, A_H, M)
-    kilo = BHT.HT_single_est(1e-3 * Z, A_nuis, A_DRT, A_H, M)
-    np.testing.assert_allclose(kilo["theta"], 1e-3 * ohm["theta"], rtol=1e-6)
-    np.testing.assert_allclose(kilo["mu_gamma"], 1e-3 * ohm["mu_gamma"], rtol=1e-6, atol=1e-12)
+@pytest.mark.parametrize("factor", [1e-3, 1e-4], ids=["1e-3", "1e-4"])
+@pytest.mark.parametrize("legacy_prior", [False, True], ids=["flat", "legacy"])
+@pytest.mark.parametrize(
+    ("problem", "status"), [(_toy_problem, "at_limit"), (_smooth_problem, "interior")], ids=["toy", "smooth"]
+)
+def test_the_fit_is_invariant_to_the_impedance_unit(problem, status, legacy_prior, factor):
+    """The data in ohms and times ``factor`` (1e-3 gives kilo-ohms): the same decision on sigma_lambda, the same
+    fitted impedance and the same hyperparameters."""
+    Z, A_nuis, A_DRT, A_H, M = problem()
+    ohm = BHT.HT_single_est(Z, A_nuis, A_DRT, A_H, M, legacy_prior=legacy_prior)
+    scaled = BHT.HT_single_est(factor * Z, A_nuis, A_DRT, A_H, M, legacy_prior=legacy_prior)
+    assert [fit["optimizer_diagnostics"]["sigma_lambda_limit_status"] for fit in (ohm, scaled)] == [status, status]
+    theta = scaled["theta"] / factor
+    if problem is _smooth_problem:
+        # All three hyperparameters are free. The Hessian of the NMLL in ln theta at the fit has the smallest
+        # eigenvalue 1.64 at |NMLL| = 37.95 (1.64 and 35.36 legacy), so each fit lies within
+        # sqrt(2e-9 * 37.95 / 1.64) = 2.2e-4 of the minimum in ln theta and the two within 4.3e-4 (4.2e-4 legacy).
+        # Summed over the three, |d mu / d ln theta| of the posterior mean at fixed theta is at most
+        # 4.4e-3 max|mu_Z| for mu_Z and 1.0e-2 |mu_gamma| for mu_gamma, so the two fits agree to 1.9e-6 max|mu_Z|
+        # and 4.3e-6 |mu_gamma|. Each tolerance is its bound rounded up.
+        np.testing.assert_allclose(scaled["mu_Z"] / factor, ohm["mu_Z"], rtol=0, atol=2e-6 * np.abs(ohm["mu_Z"]).max())
+        np.testing.assert_allclose(scaled["mu_gamma"] / factor, ohm["mu_gamma"], rtol=5e-6)
+        np.testing.assert_allclose(theta, ohm["theta"], rtol=5e-4)
+    else:
+        # Each fit stops within the tie tolerance 1e-9 * max(1, |NMLL|) of the minimum of the NMLL, whose Hessian in
+        # (ln sigma_n, ln sigma_beta) at the limit has the smallest eigenvalue 4.0: each lies within
+        # sqrt(2e-9 * 4.57 / 4.0) = 4.8e-5 of it in ln theta (3.4e-5 with the legacy prior), the two fits within
+        # twice that. Summed over both, |d mu / d ln theta| is at most 1.8e-3 |mu| for mu_gamma (2.4e-3 legacy) and
+        # 1.2e-4 |mu| for mu_Z, so they agree to 1.7e-7, a sixth of rtol. atol never binds: |mu_Z| >= 1.48 and
+        # |mu_gamma| >= 0.50.
+        np.testing.assert_allclose(scaled["mu_Z"] / factor, ohm["mu_Z"], rtol=1e-6, atol=1e-12)
+        np.testing.assert_allclose(scaled["mu_gamma"] / factor, ohm["mu_gamma"], rtol=1e-6, atol=1e-12)
+        # The bound above is on each fit's distance from the minimum, so sigma_n and sigma_beta of the two fits
+        # differ by at most 2 * 4.8e-5 = 9.6e-5 (6.7e-5 legacy), rounded up to 1e-4. sigma_lambda is set to the
+        # limit analytically, scale * exp(center + 6 ln 10), so it agrees to round-off.
+        np.testing.assert_allclose(theta[:2], ohm["theta"][:2], rtol=1e-4)
+        np.testing.assert_allclose(theta[2], ohm["theta"][2], rtol=1e-12)
 
 
 def test_ht_single_est_cancellation_escapes_the_optimizer_callback(monkeypatch):
@@ -675,8 +843,8 @@ def test_the_legacy_prior_does_not_depend_on_where_the_frequency_window_lies():
 
 
 # Reference values of the example spectrum with the default prior (every run fits L_0). The optimizer stops on
-# ftol = 1e-12 along a nearly flat NMLL valley, so the hyperparameters agree across BLAS builds to about 1e-5 and the
-# scores, which depend on them smoothly, more closely.
+# ftol = 1e-12 along a nearly flat NMLL valley, so across BLAS builds the hyperparameters agree to about 1e-5; s_mu
+# follows far more closely, the shape scores about as closely.
 EXAMPLE_THETA_RE = [0.04868192599604231, 15.640892182266432, 5.809153750496575]
 EXAMPLE_THETA_IM = [0.053090318212907786, 15.163238201108404, 5.9690952815022]
 
@@ -684,18 +852,26 @@ EXAMPLE_THETA_IM = [0.053090318212907786, 15.163238201108404, 5.9690952815022]
 def test_the_default_prior_is_unchanged_by_the_legacy_centre():
     """The centre of the legacy prior (the DRT block) does not move the default fit of the example spectrum."""
     result = api.run_bht_consistency(api.load_eis_file(EXAMPLE))
-    expected = {
-        "s_mu_re": 0.999268964457088,
-        "s_mu_im": 0.9981363573340174,
-        "s_HD_re": 0.6516599991606512,
-        "s_HD_im": 0.6298163519038397,
-        "s_JSD_re": 0.835646377396037,
-        "s_JSD_im": 0.7828179934760856,
-    }
-    for name, value in expected.items():
-        assert result.scores[name] == pytest.approx(value, rel=1e-6), name
     np.testing.assert_allclose(result.theta_re, EXAMPLE_THETA_RE, rtol=1e-4)
     np.testing.assert_allclose(result.theta_im, EXAMPLE_THETA_IM, rtol=1e-4)
+    # theta is accepted to 1e-4, i.e. to 1e-4 in each ln theta. At the fit, sum_i |ds / d ln theta_i| over the six
+    # hyperparameters is 0.63 for s_HD_re (0.27 s_HD_im, 0.46 s_JSD_re, 0.28 s_JSD_im), so a shape score consistent
+    # with an accepted theta moves by up to 0.63 * 1e-4: abs=1e-4. It is 5.5e-4 for s_mu_re and 1.13e-3 for s_mu_im,
+    # so s_mu moves by at most 1.1e-7 and keeps rel=1e-6.
+    expected = {
+        "s_mu_re": pytest.approx(0.999268964457088, rel=1e-6),
+        "s_mu_im": pytest.approx(0.9981363573340174, rel=1e-6),
+        "s_HD_re": pytest.approx(0.6516599991606512, abs=1e-4),
+        "s_HD_im": pytest.approx(0.6298163519038397, abs=1e-4),
+        "s_JSD_re": pytest.approx(0.835646377396037, abs=1e-4),
+        "s_JSD_im": pytest.approx(0.7828179934760856, abs=1e-4),
+    }
+    wrong = [
+        f"{name} = {result.scores[name]}, expected {value}"
+        for name, value in expected.items()
+        if result.scores[name] != value
+    ]
+    assert not wrong, "\n".join(wrong)
 
 
 def test_induct_used_fits_or_discards_the_inductive_tail():
@@ -1037,6 +1213,31 @@ def test_run_bht_consistency_reports_failure_as_a_status(monkeypatch):
     diagnostics = export_metadata(result)["diagnostics"]
     assert diagnostics["status"] == "failed" and diagnostics["message"] == result.message
     assert diagnostics.get("scores") is None
+
+
+@pytest.mark.parametrize("outcome", ["unsuccessful", "raises"])
+def test_an_optimizer_that_never_succeeds_ends_the_run_failed_after_one_pass_over_the_starts(monkeypatch, outcome):
+    # A run must not retry a failing optimizer until it succeeds: it tries each fixed start once, then reports the
+    # failure as a status and a warning. The ValueError is the one SciPy raises for a start that is not 1-D.
+    starts = []
+
+    def never_succeeds(fun, x0, **kwargs):
+        starts.append(np.asarray(x0))
+        if outcome == "raises":
+            raise ValueError("'x0' must only have one dimension.")
+        return SimpleNamespace(x=np.asarray(x0, float), fun=1.0, success=False, message="ABNORMAL", nit=0, nfev=1)
+
+    monkeypatch.setattr(BHT, "minimize", never_succeeds)
+    with expected_warnings(r"BHT HT estimation failed; real: ") as caught:
+        result = api.run_bht_consistency(_zarc_entry())
+    assert [record.category for record in caught] == [RuntimeWarning]
+    assert result.status == "failed" and result.warnings == (str(caught[0].message),) == (result.message,)
+    reason = "ValueError: 'x0' must only have one dimension." if outcome == "raises" else "SolverError: BHT "
+    assert result.message.startswith(f"BHT HT estimation failed; real: {reason}")
+    assert all(np.all(np.isnan(value)) for value in result.scores.values())
+    # The real branch only: one call that raises, or one per start, each a 1-D vector of the three hyperparameters.
+    assert len(starts) == (1 if outcome == "raises" else 1 + len(BHT._EXTRA_STARTS))
+    assert all(start.shape == (3,) for start in starts)
 
 
 @pytest.mark.parametrize("kwargs", [{"rbf_type": "bad rbf"}, {"der_used": "bad"}, {"coeff": 0.0}])

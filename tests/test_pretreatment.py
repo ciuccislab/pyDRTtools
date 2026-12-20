@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from conftest import EXAMPLE, ROOT, roundoff_budget
+from conftest import EXAMPLE, ROOT, expected_warnings, roundoff_budget
 
 from pyDRTtools import api, lambda_selection, pretreatment
 from pyDRTtools.exceptions import EISInputError, OptionError
@@ -407,7 +407,10 @@ def test_discarding_inductive_data_drops_only_the_contiguous_high_frequency_poin
     result = api.run_simple(entry, induct_used=2, cv_type="custom", reg_param=1e-3)
     np.testing.assert_array_equal(result.frequency, kept.freq)
     assert result.b_re.size == result.b_im.size == points - dropped and result.inductance == 0.0
-    assert api.run_simple(entry, induct_used=0, cv_type="custom", reg_param=1e-3).b_re.size == points
+    assert result.discarded_inductive_points == dropped
+    # LIB_data has an inductive tail of 7 points, which a fit without inductance warns about; the others have none.
+    with expected_warnings(*([r"The 7 highest frequencies have Z'' >= 0"] if dropped == 7 else [])):
+        assert api.run_simple(entry, induct_used=0, cv_type="custom", reg_param=1e-3).b_re.size == points
 
 
 @pytest.mark.parametrize("descending", [True, False])
@@ -461,3 +464,353 @@ def test_induct_used_2_discards_in_the_bayesian_peak_and_batch_runs():
     for name, result in runs.items():
         assert (getattr(result, "ridge", None) or result).frequency.size == 79, name
     assert runs["bht"].optimizer_diagnostics["discarded_inductive_points"] == 2
+
+
+# The ZARC of the inductive-tail checks: 3 Ohm at 20 ms, phi = 0.8, R_inf = 0.8 Ohm, 65 points from 1 MHz to 0.01 Hz.
+TAIL_FREQ = np.logspace(6.0, -2.0, 65)
+TAIL_ZARC = 0.8 + 3.0 / (1.0 + (2j * np.pi * TAIL_FREQ * 0.02) ** 0.8)
+TAIL_FIXED = dict(cv_type="custom", reg_param=1e-3)
+
+
+def _tail_entry(inductance=0.0, z_imag=None):
+    z = TAIL_ZARC + 2j * np.pi * TAIL_FREQ * inductance
+    return api.EIS_object(TAIL_FREQ, z.real, z.imag if z_imag is None else z_imag)
+
+
+def _inductive_tail_warnings(result):
+    return [text for text in result.warnings if "inductive tail" in text]
+
+
+@pytest.mark.parametrize(
+    "inductance, points, residual", [(0.2e-6, 17, 0.1006), (20e-6, 26, 0.9952)], ids=["0.2uH", "20uH"]
+)
+def test_a_fit_without_inductance_of_an_inductive_tail_warns_and_names_both_remedies(inductance, points, residual):
+    # The fit misses the tail (the nonnegative DRT gives Z'' <= 0): it used to return status "ok" without a word.
+    entry = _tail_entry(inductance)
+    with pytest.warns(UserWarning, match="inductive tail") as caught:
+        result = api.run_simple(entry, induct_used=0, **TAIL_FIXED)
+    [message] = _inductive_tail_warnings(result)
+    assert [str(record.message) for record in caught] == [message]
+    assert message.startswith(f"The {points} highest frequencies have Z'' >= 0, up to ")
+    assert (
+        "Ohm at 1e+06 Hz" in message
+        and "without series inductance (induct_used=0, 'Fitting w/o Inductance')" in message
+    )
+    assert "Fit the inductance (induct_used=1, 'Fitting with Inductance')" in message
+    assert f"discard these {points} points (induct_used=2, 'Discard Inductive Data')" in message
+    # The fit itself is unchanged; its relative residual shows the misfit.
+    assert result.status == "ok" and result.inductance == 0.0
+    assert result.relative_residual == pytest.approx(residual, abs=5e-5)
+    # The imaginary-only fit has no R_inf to absorb anything and warns the same way.
+    with pytest.warns(UserWarning, match="inductive tail"):
+        assert _inductive_tail_warnings(api.run_simple(entry, induct_used=0, data_used="Im Data", **TAIL_FIXED))
+
+
+@pytest.mark.parametrize("inductance", [0.2e-6, 20e-6], ids=["0.2uH", "20uH"])
+@pytest.mark.parametrize(
+    "options",
+    [dict(induct_used=1), dict(induct_used=2), dict(induct_used=0, data_used="Re Data")],
+    ids=["fitted", "discarded", "real-part"],
+)
+def test_a_model_that_handles_the_inductive_tail_does_not_warn(inductance, options):
+    # Every UserWarning fails this test, so none is raised.
+    result = api.run_simple(_tail_entry(inductance), **options, **TAIL_FIXED)
+    assert result.warnings == ()
+    assert result.relative_residual < 0.004
+
+
+@pytest.mark.parametrize("positive", [0, 1, 2, 3], ids=["clean", "one-point", "two-points", "three-points"])
+def test_a_capacitive_spectrum_with_a_few_noisy_points_above_zero_does_not_warn(positive):
+    # Up to three highest frequencies pushed above zero, even rising with frequency as a tail does: the shortest
+    # inductive tail that warns has four points.
+    z_imag = TAIL_ZARC.imag.copy()
+    z_imag[:positive] = np.linspace(2e-3, 1e-3, positive)
+    result = api.run_simple(_tail_entry(z_imag=z_imag), induct_used=0, **TAIL_FIXED)
+    assert result.warnings == () and result.relative_residual < 0.001
+
+
+def test_noise_alone_does_not_make_an_inductive_tail():
+    # Seeded 1 % noise on the capacitive ZARC: a run of Z'' >= 0 at the fast end is common, a smooth one of four rare.
+    rng = np.random.default_rng(20261211)
+    runs = []
+    for _ in range(200):
+        z_imag = TAIL_ZARC.imag + 0.01 * np.abs(TAIL_ZARC) * rng.standard_normal(TAIL_FREQ.size)
+        entry = _tail_entry(z_imag=z_imag)
+        runs.append(TAIL_FREQ.size - pretreatment.discard_high_freq_inductive(entry).freq.size)
+        assert pretreatment.unmodelled_inductive_tail_message(entry) is None
+    assert sum(run >= 3 for run in runs) > 10  # the runs are there, only their shape keeps them quiet
+
+
+def test_an_inductive_tail_that_cannot_be_discarded_names_only_the_fitted_inductance():
+    # 9 points, 5 of them inductive: discarding them would leave 4, fewer than a spectrum needs.
+    freq = np.logspace(5.0, 1.0, 9)
+    z = 1.0 + 2.0 / (1.0 + 2j * np.pi * freq * 1e-2) + 2j * np.pi * freq * 1e-5
+    with pytest.warns(UserWarning, match="Most imaginary impedance values are positive"):
+        entry = api.EIS_object(freq, z.real, z.imag)
+    message = pretreatment.unmodelled_inductive_tail_message(entry)
+    assert message.startswith("The 5 highest frequencies") and message.endswith("'Fitting with Inductance').")
+    assert "induct_used=2" not in message
+
+
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")  # the R-hat of 40 draws
+def test_the_bayesian_and_peak_runs_without_inductance_warn_about_an_inductive_tail():
+    # The ridge run under both warns; lambda = 1e-2, as at 1e-3 the misfit MAP leaves the HMC chains stuck.
+    entry = _tail_entry(20e-6)
+    fixed = dict(induct_used=0, cv_type="custom", reg_param=1e-2)
+    with pytest.warns(UserWarning, match="inductive tail"):
+        bayesian = api.run_bayesian(entry, NMC_sample=40, burn_in=20, seed=1, **fixed)
+    with pytest.warns(UserWarning, match="inductive tail"):
+        peak = api.run_peak_analysis(entry, N_peaks=1, **fixed)
+    for result in (bayesian, peak):
+        assert len(_inductive_tail_warnings(result)) == 1
+        assert result.ridge.relative_residual == pytest.approx(0.9952, abs=5e-5)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 2.5.4, items U1 and U2: the cause-neutral warning computed from the data alone. A model with Z'' <= 0 everywhere
+# leaves at least b = ||max(Z'', 0)|| / ||Z|| of relative residual. "Regression" tests failed on 2.5.3; the
+# "characterization" tests passed on 2.5.3 already and pin what must not change.
+# ---------------------------------------------------------------------------------------------------------------------
+def _perturbed_tail_entry(sign=1.0, imaginary="Zpp", inductance=20e-6):
+    """The reference example: 65 points, the second frequency 0.01 % below the first, one Z'' value times 1.0002."""
+    freq = TAIL_FREQ.copy()
+    freq[1] = 0.9999 * freq[0]
+    z = 0.8 + 3.0 / (1.0 + (2j * np.pi * freq * 0.02) ** 0.8) + 2j * np.pi * freq * inductance
+    z_imag = z.imag.copy()
+    z_imag[1] *= 1.0002
+    return api.EIS_object(freq, z.real, sign * z_imag, imaginary=imaginary)
+
+
+def _data_bound(entry):
+    """``||max(Z'', 0)|| / ||Z||`` of the signed Z'' of ``entry``, computed here."""
+    zr, zi = entry.Z_prime, entry.Z_double_prime
+    return float(np.linalg.norm(np.maximum(zi, 0.0)) / np.linalg.norm(np.hypot(zr, zi)))
+
+
+def _assert_names_the_bound(message, bound):
+    assert "lower bound on its relative residual" in message
+    assert f"||max(Z'', 0)|| / ||Z|| = {bound:.3g} ({100 * bound:.3g} %)" in message
+    # The rule cannot tell the causes apart: it names all four.
+    assert "inductive tail" in message and "instrument artefact" in message and "sign convention" in message
+    assert "noise" in message
+    assert "Fit the inductance (induct_used=1, 'Fitting with Inductance')" in message
+
+
+@pytest.mark.parametrize("scale", [0.0, 1e-200, 1e200])
+def test_positive_imaginary_bound_handles_zero_and_extreme_units(scale):
+    freq = np.logspace(5, -2, 20)
+    imag = np.sin(np.arange(freq.size)) - 0.3
+    entry = api.EIS_object(freq, np.full(freq.size, scale), imag * scale)
+    expected = np.linalg.norm(np.maximum(imag, 0)) / np.linalg.norm(1 + 1j * imag) if scale else 0.0
+    with np.errstate(all="raise"):
+        assert pretreatment._positive_imaginary_bound(entry) == pytest.approx(expected, rel=1e-15, abs=0)
+        assert (pretreatment.unmodelled_inductive_tail_message(entry) is not None) == bool(scale)
+
+
+def test_a_tail_that_breaks_the_ordering_rule_warns_and_names_the_bound():
+    # Regression (U1): on 2.5.3 one Z'' value times 1.0002 removed the warning of a 99.59 % residual.
+    entry = _perturbed_tail_entry()
+    bound = _data_bound(entry)
+    with pytest.warns(UserWarning, match="lower bound on its relative residual") as caught:
+        result = api.run_simple(entry, induct_used=0, **TAIL_FIXED)
+    [message] = _inductive_tail_warnings(result)
+    assert [str(record.message) for record in caught] == [message]
+    _assert_names_the_bound(message, bound)
+    assert message.startswith("Z'' > 0 at 26 of 65 frequencies, up to ")
+    assert "discard the 26 highest frequencies with Z'' >= 0 (induct_used=2, 'Discard Inductive Data')" in message
+    # A message only: the fit, its status and its residual are those of 2.5.3, and the bound is a lower bound.
+    assert result.status == "ok" and result.inductance == 0.0
+    assert result.relative_residual == pytest.approx(0.995925, abs=5e-7)
+    assert bound <= result.relative_residual
+    # The imaginary-only fit warns the same way, and its residual is bounded too.
+    with pytest.warns(UserWarning, match="lower bound on its relative residual"):
+        imaginary_only = api.run_simple(entry, induct_used=0, data_used="Im Data", **TAIL_FIXED)
+    assert _inductive_tail_warnings(imaginary_only) == [message]
+    assert bound <= imaginary_only.relative_residual
+
+
+def test_the_bound_warning_is_computed_from_the_data_alone():
+    # Regression (U1, U2): the message no longer needs a run of strictly rising Z''. 0.2 uH at 20 points per decade
+    # to 1 MHz with 3 % noise: the run rule of 2.5.3 misses about one draw in ten, the bound (9.3 % noise-free) none.
+    assert pretreatment.INDUCTIVE_BOUND_THRESHOLD == 0.04
+    entry = _perturbed_tail_entry()
+    message = pretreatment.unmodelled_inductive_tail_message(entry)
+    _assert_names_the_bound(message, _data_bound(entry))
+    rng = np.random.default_rng(20261214)
+    freq = np.logspace(6.0, -2.0, 161)
+    z = 0.8 + 3.0 / (1.0 + (2j * np.pi * freq * 0.02) ** 0.8) + 2j * np.pi * freq * 0.2e-6
+    for _ in range(100):
+        noisy = z + 0.03 * np.abs(z) * (rng.standard_normal(freq.size) + 1j * rng.standard_normal(freq.size))
+        assert pretreatment.unmodelled_inductive_tail_message(api.EIS_object(freq, noisy.real, noisy.imag))
+
+
+def test_the_bound_warning_starts_at_the_threshold():
+    # Regression: two positive Z'' values that are not a leading run (so the run rule is silent) warn from 4 % on.
+    def entry_with_bound(bound):
+        z_imag = TAIL_ZARC.imag.copy()
+        z_imag[[0, 2]] = 0.0
+        others = float(np.sum(TAIL_ZARC.real**2) + np.sum(z_imag**2))
+        z_imag[[0, 2]] = np.sqrt(bound**2 * others / (2.0 * (1.0 - bound**2)))
+        return api.EIS_object(TAIL_FREQ, TAIL_ZARC.real, z_imag)
+
+    below, above = entry_with_bound(0.0399), entry_with_bound(0.0401)
+    assert _data_bound(below) == pytest.approx(0.0399, rel=1e-12)
+    assert pretreatment.unmodelled_inductive_tail_message(below) is None
+    message = pretreatment.unmodelled_inductive_tail_message(above)
+    _assert_names_the_bound(message, _data_bound(above))
+    # The two values are not the leading run that induct_used=2 discards: that remedy is not offered.
+    assert message.startswith("Z'' > 0 at 2 of 65 frequencies") and "induct_used=2" not in message
+
+
+def test_an_imaginary_column_of_the_opposite_sign_convention_is_named():
+    # Regression: a capacitive spectrum whose -Z'' column is read as Z''. On 2.5.3 nothing was said at the fit.
+    with pytest.warns(UserWarning, match="Most imaginary impedance values are positive"):
+        entry = api.EIS_object(TAIL_FREQ, TAIL_ZARC.real, -TAIL_ZARC.imag, imaginary="Zpp")
+    message = pretreatment.unmodelled_inductive_tail_message(entry)
+    _assert_names_the_bound(message, _data_bound(entry))
+    assert "an imaginary column of the opposite sign convention" in message
+
+
+def test_noise_alone_reaches_the_bound_and_the_warning_names_it_as_a_cause():
+    # Regression: where -Z'' is small against the noise, half of the values are positive and the bound tends to
+    # noise / sqrt(2), which is 4 % at 5.7 % noise. Without any inductance, 20,000 draws each: no spectrum reaches
+    # 4 % at 4 % noise or less on this circuit, 0.13 % of them do at 5 %, 2.8 % at 6 % and 29 % at 8 %. The 2.5.4
+    # message named three causes that "the data cannot tell" and left this one out.
+    def noisy(noise):
+        rng = np.random.default_rng(1)
+        z = TAIL_ZARC + noise * np.abs(TAIL_ZARC) * (rng.standard_normal(65) + 1j * rng.standard_normal(65))
+        return api.EIS_object(TAIL_FREQ, z.real, z.imag)
+
+    assert pretreatment.unmodelled_inductive_tail_message(noisy(0.03)) is None
+    entry = noisy(0.08)
+    message = pretreatment.unmodelled_inductive_tail_message(entry)
+    _assert_names_the_bound(message, _data_bound(entry))
+    assert "or noise of about 5 % of |Z| or more" in message
+
+
+def test_a_sign_reversed_imaginary_column_read_as_such_gives_the_same_answer():
+    # Regression for the tail (no message on 2.5.3), characterization for the spectrum without inductance (none).
+    as_zpp, as_minus_zpp = _perturbed_tail_entry(), _perturbed_tail_entry(sign=-1.0, imaginary="-Zpp")
+    np.testing.assert_array_equal(as_minus_zpp.Z_double_prime, as_zpp.Z_double_prime)
+    assert pretreatment.unmodelled_inductive_tail_message(as_minus_zpp) == (
+        pretreatment.unmodelled_inductive_tail_message(as_zpp)
+    )
+    with pytest.warns(UserWarning, match="lower bound on its relative residual"):
+        result = api.run_simple(as_minus_zpp, induct_used=0, **TAIL_FIXED)
+    assert len(_inductive_tail_warnings(result)) == 1
+    without_tail = api.EIS_object(TAIL_FREQ, TAIL_ZARC.real, -TAIL_ZARC.imag, imaginary="-Zpp")
+    assert pretreatment.unmodelled_inductive_tail_message(without_tail) is None
+    assert api.run_simple(without_tail, induct_used=0, **TAIL_FIXED).warnings == ()
+
+
+@pytest.mark.parametrize(
+    "inductance, options",
+    [
+        (0.0, dict(induct_used=0)),
+        (20e-6, dict(induct_used=1)),
+        (20e-6, dict(induct_used=2)),
+        (20e-6, dict(induct_used=0, data_used="Re Data")),
+    ],
+    ids=["no-inductance", "inductance-fitted", "inductive-points-discarded", "real-part-only"],
+)
+def test_the_bound_warning_is_silent_when_the_model_can_follow_the_data(inductance, options):
+    # Characterization (passed on 2.5.3): negative controls on the perturbed example. Every UserWarning fails this test.
+    entry = _perturbed_tail_entry(inductance=inductance)
+    result = api.run_simple(entry, **options, **TAIL_FIXED)
+    assert result.warnings == ()
+    assert result.relative_residual < 0.004
+
+
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")  # the R-hat of 40 draws
+def test_the_bayesian_and_peak_runs_give_the_bound_warning():
+    # Regression: the ridge run under both warns once; lambda = 1e-2 as in the test of the run rule above. Not on the
+    # perturbed example: with its two frequencies 0.01 % apart, the HMC sampler of 2.5.3 cannot move at lambda 1e-2,
+    # 1e-1 or 1 (SolverError). Here the second Z'' value is raised 1 % above the first, which breaks the run rule too.
+    z_imag = (TAIL_ZARC + 2j * np.pi * TAIL_FREQ * 20e-6).imag
+    z_imag[1] = 1.01 * z_imag[0]
+    entry = _tail_entry(20e-6, z_imag=z_imag)
+    assert pretreatment._inductive_run(entry)[1] == 26
+    fixed = dict(induct_used=0, cv_type="custom", reg_param=1e-2)
+    with pytest.warns(UserWarning, match="lower bound on its relative residual"):
+        bayesian = api.run_bayesian(entry, NMC_sample=40, burn_in=20, seed=1, **fixed)
+    with pytest.warns(UserWarning, match="lower bound on its relative residual"):
+        peak = api.run_peak_analysis(entry, N_peaks=1, **fixed)
+    for result in (bayesian, peak):
+        [message] = _inductive_tail_warnings(result)
+        _assert_names_the_bound(message, _data_bound(entry))
+
+
+def test_a_bht_run_fits_l0_and_gives_no_tail_warning():
+    # Characterization (passed on 2.5.3): BHT fits L_0 whatever induct_used is, so its model follows Z'' > 0.
+    for induct_used in (0, 1):
+        result = api.run_bht_consistency(_perturbed_tail_entry(), induct_used=induct_used)
+        assert result.status == "ok" and result.inductance > 0.0
+        assert _inductive_tail_warnings(result) == []
+
+
+def test_the_seeded_subset_of_the_monte_carlo_meets_both_gates():
+    # Regression (U2), the default-lane subset of the slow test below: the worst cells, 40 draws each. On 2.5.3 the
+    # 9.3 % tail (0.2 uH at 20 points per decade to 1 MHz, 3 % noise) was missed in about one draw in ten; with a
+    # threshold of 5 % the tails whose noise-free bound is 5 % were missed in up to 7 % of the draws at 3 % noise.
+    import inductive_bound
+
+    def worst(cell):
+        dense = cell.points_per_decade == 20 and cell.noise == 0.03
+        return dense and (cell.inductance == 0.0 or cell.clean_bound >= 0.05)
+
+    counts = inductive_bound.count(inductive_bound.TEST_SEED, 40, worst)
+    # Per top frequency: no inductance, 2 and 20 uH, the bounds 5 to 7 %; 0.2 uH too at 1 MHz (9.3 %), not at 0.1 MHz.
+    assert len(counts) == 19
+    for c in counts:
+        if c.cell.inductance == 0.0:
+            assert c.flagged == c.over_threshold == 0, c
+        else:
+            assert c.flagged == c.draws, c
+
+
+@pytest.mark.slow
+def test_the_threshold_out_of_sample():
+    # U2 on the test seed, disjoint from the seed the threshold was fixed on and from the seed that tested the first
+    # threshold (see inductive_bound); 400 draws per cell (0 of 381 bounds a rate below 1 % at 95 %). Asserted, as
+    # fixed before these draws were looked at:
+    # - without inductance the bound alone never reaches the threshold, at any noise;
+    # - the whole warning (the run rule of 2.5.3 included) flags fewer than 1 % of the draws at 3 % noise;
+    # - no tail whose noise-free bound is at least 5 % is missed, at any noise.
+    import inductive_bound
+
+    counts = inductive_bound.count(inductive_bound.TEST_SEED, inductive_bound.TEST_DRAWS)
+    assert len(counts) == 2 * 2 * 10 * 3
+    for c in counts:
+        if c.cell.inductance == 0.0:
+            assert c.over_threshold == 0, c
+            if c.cell.noise == 0.03:
+                assert c.flagged / c.draws < 0.01, c
+        elif c.cell.clean_bound >= 0.05:
+            assert c.flagged == c.draws, c
+
+
+@pytest.mark.parametrize("data_used", ["Combined Re-Im Data", "Re Data", "Im Data"])
+def test_the_relative_residual_is_that_of_the_fitted_parts(data_used):
+    entry = _tail_entry(0.2e-6)
+    result = api.run_simple(entry, induct_used=1, data_used=data_used, **TAIL_FIXED)
+    z = entry.Z_exp
+    fitted = {"Combined Re-Im Data": (True, True), "Re Data": (True, False), "Im Data": (False, True)}[data_used]
+    residual = [part for part, used in zip((result.residual_real, result.residual_imag), fitted, strict=True) if used]
+    data = [part for part, used in zip((z.real, z.imag), fitted, strict=True) if used]
+    expected = np.linalg.norm(np.concatenate(residual)) / np.linalg.norm(np.concatenate(data))
+    assert np.isfinite(expected) and result.relative_residual == pytest.approx(expected, rel=1e-12)
+
+
+def test_every_run_records_the_inductive_points_it_discarded():
+    entry = _tail_entry(20e-6)
+    with pytest.warns(UserWarning, match="inductive tail"):
+        excluded = api.run_simple(entry, induct_used=0, **TAIL_FIXED)
+    runs = {
+        "excluded": excluded,
+        "fitted": api.run_simple(entry, induct_used=1, **TAIL_FIXED),
+        "simple": api.run_simple(entry, induct_used=2, **TAIL_FIXED),
+        "peak": api.run_peak_analysis(entry, induct_used=2, N_peaks=1, **TAIL_FIXED).ridge,
+    }
+    counts = {name: result.discarded_inductive_points for name, result in runs.items()}
+    assert counts == {"excluded": 0, "fitted": 0, "simple": 26, "peak": 26}
+    assert runs["peak"].frequency.size == runs["simple"].frequency.size == 39

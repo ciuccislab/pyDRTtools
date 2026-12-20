@@ -12,10 +12,14 @@ os.environ.setdefault("MKL_CBWR", "AUTO")
 
 import contextlib
 import csv
+import errno
+import multiprocessing
 import re
+import socket
 import subprocess
 import sys
 import warnings
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -131,6 +135,16 @@ def zarc_entry(freq=None, noise=0.0, seed=0, **kwargs):
     return api.EIS_object(freq, Z.real, Z.imag, imaginary="Zpp")
 
 
+def broad_overlapping_zarcs():
+    """The D01 spectrum of the 2.5.1 audit: 30 Ohm at 1 ms and 15 Ohm at 1 s, both ZARCs with phi = 0.4, noiseless,
+    101 frequencies from 1 MHz to 0.1 mHz. Its analytical DRT has one maximum, near 1 ms."""
+    from pyDRTtools import api
+
+    freq = np.logspace(6.0, -4.0, 101)
+    Z = sum(R / (1.0 + (2j * np.pi * freq * tau) ** 0.4) for R, tau in ((30.0, 1e-3), (15.0, 1.0)))
+    return api.EIS_object(freq, Z.real, Z.imag, imaginary="Zpp")
+
+
 def example_subset():
     """Every third point of the example spectrum: the same physics, faster runs."""
     from pyDRTtools import api
@@ -147,10 +161,133 @@ def design_matrix(A_re, A_im, b_re, b_im, data_used, w=(1.0, 1.0)):
     return A, b
 
 
+ZPLOT_COLUMNS = ("Freq(Hz)", "Ampl", "Bias", "Time(Sec)", "Z'(a)", "Z''(b)", "GD", "Err", "Range")
+
+
+def write_zplot(path, freq, impedance, *, layout="zplot2", separator="\t", column_header=True, newline="\n"):
+    """Write a spectrum as Scribner's ZPlot writes a .z file and return the (freq, Z', Z'') that the file holds.
+
+    ``layout`` "zplot2" (ZPlot 2 and 3) is a block of settings that ends at "End Comments", with the column header
+    of ZPLOT_COLUMNS as its last line (``column_header=False`` leaves it out); "zplotw" (ZPlotW) has quoted title
+    lines, settings that are numbers, and the quoted column header just above the rows. The values are written to
+    the digits that ZPlot writes. The amplitude and the bias columns hold 2 Z' and 3 Z'': a spectrum in their own
+    right, which a reading of the first three columns would load without an error or a warning.
+    """
+    rows = [
+        [f"{f:.6E}", f"{2 * z.real:.4E}", f"{3 * z.imag:.4E}", f"{2.5 + 0.7 * i:.6E}"]
+        + [f"{z.real:.4E}", f"{z.imag:.4E}", "0.0000E+00", "0", "4"]
+        for i, (f, z) in enumerate(zip(freq, impedance))
+    ]
+    if layout == "zplotw":
+        head = [
+            '"ZPlotW Data File: Version 3.2c"', '"Raw Data"', '"Sweep Frequency: Control Voltage"',
+            "Date: 12-11-2026    Time: 10:31:54", '"Frequency"', "0,3,0,1,100000,0.1", str(len(rows)),
+            '"  ' + "    ".join(ZPLOT_COLUMNS) + '"',
+        ]  # fmt: skip
+    else:
+        head = [
+            "ZPLOT2 ASCII", "  Measured Data, ZPlot:       3.2c",
+            "  Experiment Type:            Sweep Frequency, Control Voltage", "  Date:                       12-11-2026",
+            "  Begin User Comments:        0", "  End User Comments:          0",
+            "  Null Configuration:         0,3,0,1,100000,0.1", f"  Data Points:                {len(rows)}",
+            *(["  " + "\t".join(ZPLOT_COLUMNS)] if column_header else []), "End Comments",
+        ]  # fmt: skip
+    lines = head + [separator.join(row) for row in rows]
+    Path(path).write_bytes("".join(line + newline for line in lines).encode("ascii"))
+    return tuple(np.array([float(row[column]) for row in rows]) for column in (0, 4, 5))
+
+
 def read_table(path):
     """Rows of a CSV, or of a tab-separated ``.txt``, export."""
     with open(path, newline="", encoding="utf-8-sig") as handle:
         return [row for row in csv.reader(handle, delimiter="\t" if str(path).endswith(".txt") else ",") if row]
+
+
+# The start method of the worker processes of parallel chains, chosen as bayesian._sample_parallel chooses it.
+WORKER_START_METHOD = "forkserver" if "forkserver" in multiprocessing.get_all_start_methods() else "spawn"
+
+
+def refuse_worker_processes(monkeypatch):
+    """Make the operating system refuse the worker processes of parallel chains; return the error's text.
+
+    The refusal comes where a restricted host raises it: with the fork server (Linux, macOS), at the creation of
+    its AF_UNIX socket, which the sandbox of the 2.5.1 audit forbade; with spawn (Windows), in CreateProcess.
+    Other sockets and processes are left alone.
+    """
+    if WORKER_START_METHOD == "forkserver":
+
+        def error():
+            return PermissionError(errno.EACCES, os.strerror(errno.EACCES))
+
+        class RefusedUnixSocket(socket.socket):
+            def __init__(self, family=-1, *args, **kwargs):
+                if family == socket.AF_UNIX:
+                    raise error()
+                super().__init__(family, *args, **kwargs)
+
+        monkeypatch.setattr(socket, "socket", RefusedUnixSocket)
+    else:
+        import _winapi
+
+        def error():
+            return PermissionError(errno.EACCES, "Access is denied", None, 5)  # [WinError 5]
+
+        create_process = _winapi.CreateProcess
+
+        def refused(application, command_line, *args):
+            if "multiprocessing" in (command_line or ""):  # spawn starts its workers with multiprocessing.spawn
+                raise error()
+            return create_process(application, command_line, *args)
+
+        monkeypatch.setattr(_winapi, "CreateProcess", refused)
+    return f"{type(error()).__name__}: {error()}"
+
+
+def pytest_addoption(parser):
+    parser.addoption(
+        "--refuse-worker-processes",
+        action="store_true",
+        help="run as on a host that refuses the worker processes of parallel chains (see refuse_worker_processes)",
+    )
+
+
+def pytest_configure(config):
+    if config.getoption("--refuse-worker-processes"):
+        patch = pytest.MonkeyPatch()
+        refuse_worker_processes(patch)
+        config.add_cleanup(patch.undo)
+
+
+@pytest.fixture(scope="session")
+def worker_startup_error():
+    """Why this host cannot start a worker process for parallel chains, or None when it can.
+
+    It starts one with the start method of the sampler. Where that fails the sampler runs the chains one after the
+    other and warns; tests that need real workers skip through :func:`worker_processes`.
+    """
+    context = multiprocessing.get_context(WORKER_START_METHOD)
+    if WORKER_START_METHOD == "forkserver":
+        context.set_forkserver_preload([])  # as the sampler: the fork server is started once, with its settings
+    pool = None
+    try:
+        pool = ProcessPoolExecutor(max_workers=1, mp_context=context)
+        pool.submit(os.getpid).result(timeout=120)
+    except Exception as exc:
+        return f"{type(exc).__name__}: {exc}"
+    finally:
+        if pool is not None:
+            pool.shutdown(wait=False, cancel_futures=True)
+    return None
+
+
+@pytest.fixture
+def worker_processes(worker_startup_error):
+    """Skip the test where worker processes for parallel chains cannot start; their fallback is tested without them."""
+    if worker_startup_error is not None:
+        pytest.skip(
+            f"this host refuses the worker processes of parallel chains ({worker_startup_error}); "
+            "the sampler's sequential fallback is tested without them"
+        )
 
 
 @pytest.hookimpl(tryfirst=True)

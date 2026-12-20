@@ -3,8 +3,9 @@
 A DRT peak at an end of the collocation grid, or a DRT that has not decayed at its fast end, may belong to a
 process that the grid cuts off; extending the grid past the measured window (``tau_extension``) is the remedy, on
 the fast side up to ``1/(2 pi f_max)``, the fastest time the data constrain. A grid that reaches it has no fast
-remedy left: a longer grid trades the process against ``R_inf``. A process too weak for either sign shows in the
-grid comparison, a refit on the grid continued past both ends.
+remedy left: a longer grid trades resistance there against ``R_inf``, and the warnings report what moved without
+naming a cause. A process too weak for either sign shows in the grid comparison, a refit on the grid continued past
+both ends.
 """
 
 from __future__ import annotations
@@ -18,8 +19,16 @@ from scipy.signal import find_peaks
 
 from . import rbf_kernels, ridge_core
 from .exceptions import SolverError
-from .options import DEFAULT_TAU_EXTENSION, DEFAULT_TAU_MODE, LEGACY_GRID, MAX_TAU_EXTENSION_DECADES, data_parts
+from .options import (
+    DEFAULT_TAU_EXTENSION,
+    DEFAULT_TAU_MODE,
+    LEGACY_GRID,
+    MAX_COLLOCATION_NODES,
+    MAX_TAU_EXTENSION_DECADES,
+    data_parts,
+)
 from .results import GridSensitivity
+from .spectrum import collocation_node_count
 
 
 class CollocationGridWarning(Warning):
@@ -261,9 +270,14 @@ def suggested_tau_extension(
 
 
 def band_limit_sentence(resistance=None, peak=True, unit=RESISTANCE_UNIT) -> str:
-    """The closing sentence of a flagged fast end on a grid that reaches ``1/(2 pi f_max)``, which the opening of
-    the warning (:func:`edge_peak_message`) names with its value: the data determine neither ``R_inf`` nor the
-    position of the fastest peak (``peak``) or the fast end of a DRT that has not decayed there (``peak=False``).
+    """The closing sentences of a flagged fast end on a grid that reaches ``1/(2 pi f_max)``, which the opening of
+    the warning (:func:`edge_peak_message`) names with its value.
+
+    They report what was measured and name no cause: ``R_inf`` of the run and of the refit of the grid comparison,
+    then that the data fix neither ``R_inf`` nor the position of the fastest peak (``peak``) or the fast end of a
+    DRT that has not decayed there (``peak=False``), then the possible causes (a broad relaxation tail, truncation of
+    the measured band at ``f_max`` with resistance moved into ``R_inf``, or a fast process at or beyond the limit that
+    the data do not resolve) and that measuring to higher frequencies tells them apart.
 
     ``resistance`` is ``(run, refit)``: ``R_inf`` of the run and of the refit of the grid comparison (``None``
     when it did not run, or when the warning quotes the comparison, which gives both); a value that is ``None`` or
@@ -274,12 +288,13 @@ def band_limit_sentence(resistance=None, peak=True, unit=RESISTANCE_UNIT) -> str
         for value, where in zip(resistance or (), ("in this run", "in the refit of the grid comparison"))
         if value is not None and np.isfinite(value)
     ]
-    r_inf = f"R_inf ({', '.join(quoted)})" if quoted else "R_inf"
+    measured = f"R_inf is {' and '.join(quoted)}. " if quoted else ""
     fast_end = "the position of the fastest peak" if peak else "the fast end of the DRT"
     return (
-        "The grid already reaches 1/(2 pi f_max), the fastest time the data constrain: the fast process lies at or "
-        f"beyond it, so the data determine neither R_inf nor {fast_end}, and a longer grid would trade its "
-        f"resistance against {r_inf}. Measuring to higher frequencies resolves it."
+        f"{measured}The grid already reaches 1/(2 pi f_max), the fastest time the data constrain, so the data fix "
+        f"neither R_inf nor {fast_end}. Possible causes are a broad relaxation tail, truncation of the measured band "
+        "at f_max with resistance moved into R_inf, or a fast process at or beyond 1/(2 pi f_max) that the data do not "
+        "resolve; measuring to higher frequencies tells them apart."
     )
 
 
@@ -554,6 +569,41 @@ def unstable_peak_notes(sensitivity) -> list[str]:
     ]
 
 
+def lambda_sensitivity_summary(sensitivity) -> str:
+    """One sentence on the peaks of a :func:`lambda_sensitivity`, as the run summaries give it.
+
+    It counts the DRT peaks at ``lambda / 10``, ``lambda`` and ``10 lambda`` (so peaks that appear at less
+    smoothing show in the counts) and names each of ``"unstable_peaks"`` with its match at the other two lambdas,
+    ``absent`` where it vanishes. ``sensitivity`` is ``None`` when the re-solves failed, which a run note explains.
+    """
+    if sensitivity is None:
+        return "Peak sensitivity: not computed, as the run notes say."
+    low, selected, high = sensitivity["lambda"]
+    counts = [len(peaks) for peaks in sensitivity["peaks"]]
+    text = (
+        f"Peak sensitivity: {counts[0]}, {counts[1]} and {counts[2]} DRT peaks at lambda/10 = {low:.3g}, "
+        f"lambda = {selected:.3g} and 10 lambda = {high:.3g}"
+    )
+    if not counts[1]:
+        return f"{text}."
+    unstable = [
+        f"{tau:.3g} s ({', '.join('absent' if match is None else f'{match:.3g} s' for match in (below, above))})"
+        for below, tau, above in sensitivity["peak_neighbours"]
+        if tau in sensitivity["unstable_peaks"]
+    ]
+    if not unstable:
+        return (
+            f"{text}; each peak at lambda lies within {LAMBDA_SENSITIVITY_PEAK_SHIFT_DECADES:g} decades of one at "
+            "lambda/10 and at 10 lambda."
+        )
+    verbs = ("moves", "vanishes") if len(unstable) == 1 else ("move", "vanish")
+    return (
+        f"{text}; {len(unstable)} of the {counts[1]} at lambda {verbs[0]} by more than "
+        f"{LAMBDA_SENSITIVITY_PEAK_SHIFT_DECADES:g} decades or {verbs[1]} (at lambda/10, 10 lambda): "
+        f"{'; '.join(unstable)}."
+    )
+
+
 def lambda_sensitivity_message(sensitivity, polarization, unit=RESISTANCE_UNIT) -> str | None:
     """The warning when ``R_inf`` spreads over more than the threshold share of ``polarization``, else ``None``;
     ``unit`` is the unit of both (:func:`resistance_unit`).
@@ -604,9 +654,10 @@ def slow_mass_note(extrapolated, extension, freq) -> str | None:
     """The note of a run on the default or the legacy grid whose slow :func:`extrapolated_fraction` exceeds the
     threshold, else ``None``.
 
-    Both grids already reach 0.8 decades past ``1/(2 pi f_min)``, so this mass points to the spectrum,
-    typically a diffusion or blocking element, not to a grid too short. Both slow fractions are quoted:
-    ``extrapolated`` and ``extension`` are the pairs of :func:`extrapolated_fraction` and :func:`extension_fraction`.
+    Both grids already reach 0.8 decades past ``1/(2 pi f_min)``, so this mass points to the spectrum, typically a
+    diffusion or blocking element or a relaxation slower than the band, not to a grid too short. Both slow fractions
+    are quoted: ``extrapolated`` and ``extension`` are the pairs of :func:`extrapolated_fraction` and
+    :func:`extension_fraction`.
     """
     freq = np.asarray(freq, dtype=float)
     slow, slow_extension = extrapolated[1], extension[1]
@@ -616,9 +667,9 @@ def slow_mass_note(extrapolated, extension, freq) -> str | None:
         f"{100 * slow:.1f} % of the polarization resistance is carried by basis functions centred slower than "
         f"1/(2 pi f_min) = {1 / (2 * np.pi * freq.min()):.3g} s, and {100 * slow_extension:.1f} % slower than "
         f"1/f_min = {1 / freq.min():.3g} s. The impedance has not reached its low-frequency limit at f_min, as with a "
-        "diffusion or blocking element (such as a Warburg element or a CPE); this is a property of the data, not "
-        "of the collocation grid. The DRT there stands in for that element, and the low-frequency resistance is not "
-        "determined by the data."
+        "diffusion or blocking element (such as a Warburg element or a CPE) or a relaxation slower than the band; "
+        "this is a property of the data, not of the collocation grid. The DRT there stands in for what lies below "
+        "f_min, and the low-frequency resistance is not determined by the data."
     )
 
 
@@ -745,7 +796,8 @@ def grid_sensitivity(entry, options, prepared, solved) -> tuple[GridSensitivity 
     noise model of ``solved``. On a grid that reaches ``1/(2 pi f_max)`` its fast end grades at most ``"note"``
     (:func:`compare_fits`). Returns ``(comparison, reason)``: the comparison, or ``None`` when it does not apply
     (a custom ``tau_grid``) or cannot be made, and then ``reason`` says why: both ends at the extension limit, a
-    shape control that gives the refit another epsilon, or a failed refit.
+    continued grid of more than :data:`~pyDRTtools.options.MAX_COLLOCATION_NODES` nodes (counted before anything is
+    built), a shape control that gives the refit another epsilon, or a failed refit.
     """
     if options.tau_grid is not None:
         return None, None
@@ -753,6 +805,15 @@ def grid_sensitivity(entry, options, prepared, solved) -> tuple[GridSensitivity 
     if extension == tuple(float(decades) for decades in options.tau_extension):
         return None, (
             f"No grid comparison: tau_extension is at its {MAX_TAU_EXTENSION_DECADES:g}-decade limit on both sides."
+        )
+    nodes = collocation_node_count(entry.freq, extension, options.tau_mode)
+    if nodes > MAX_COLLOCATION_NODES:
+        spacing = abs(np.log10(entry.freq[-1] / entry.freq[0])) / (entry.freq.size - 1)
+        count = f"{nodes:,} nodes" if math.isfinite(nodes) else "more nodes than a float can count"
+        return None, (
+            f"No grid comparison: continued to tau_extension={extension!r}, the grid would have {count} at the mean "
+            f"spacing of the measured grid, {spacing:.3g} decades, above the limit of {MAX_COLLOCATION_NODES} "
+            f"(MAX_COLLOCATION_NODES); the run itself used {prepared.tau.size} nodes."
         )
     refit_prepared = ridge_core.prepare_ridge_system(entry, dataclasses.replace(options, tau_extension=extension))
     if not math.isclose(refit_prepared.epsilon, prepared.epsilon, rel_tol=GRID_CHECK_EPSILON_RTOL):

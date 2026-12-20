@@ -1,7 +1,8 @@
 # The sdist carries the package (added by setuptools with README.md, LICENSE and
-# pyproject.toml) plus the citation metadata; tests, docs,
+# pyproject.toml) plus the citation metadata and the changelog; tests, docs,
 # scripts, the tutorial and the Windows packaging live in the repository only.
 include CITATION.cff
+include CHANGELOG.md
 prune tests
 prune docs
 prune scripts

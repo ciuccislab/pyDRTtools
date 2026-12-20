@@ -1,6 +1,6 @@
 # pyDRTtools
 
-Version 2.5.1, released 7 December 2026.
+Version 2.5.6 is in development.
 
 pyDRTtools recovers the distribution of relaxation times (DRT) from
 electrochemical impedance spectroscopy (EIS) data. It is the Python version
@@ -10,8 +10,8 @@ of DRTtools and offers:
   discretisation;
 - automatic selection of the regularization parameter λ (GCV, mGCV, rGCV,
   L-curve, re-im, k-fold, blocked k-fold);
-- Bayesian credible bands from exact truncated-Gaussian Hamiltonian Monte Carlo
-  with several chains, R-hat and effective sample sizes;
+- Bayesian credible bands with automatic selection between exact Hamiltonian
+  Monte Carlo and rejection sampling, multiple chains, R-hat and effective sample sizes;
 - Kramers-Kronig consistency scores with the Bayesian Hilbert transform (BHT);
 - Gaussian peak analysis of the recovered DRT;
 - diagnostics that say when the collocation grid cuts off a process and
@@ -32,7 +32,7 @@ python -m pip install .          # headless scripting only
 ```
 
 From PyPI, `python -m pip install "pyDRTtools[gui]"` installs the newest
-published version that supports your Python, which need not be this release
+published version that supports your Python, which need not be this version
 (`python -m pyDRTtools --version` tells). See [Installation](https://github.com/ciuccislab/pyDRTtools/blob/master/docs/installation.md) for
 Conda and the Windows installer.
 
@@ -49,7 +49,7 @@ or script a run on the bundled example spectrum (one ZARC element, `tau` = 0.1 s
 ```python
 from pyDRTtools import example_eis_path, load_eis_file, run_simple
 
-eis = load_eis_file(example_eis_path())        # a CSV or TXT file
+eis = load_eis_file(example_eis_path())        # a CSV, TXT or ZPlot .z file
 result = run_simple(eis, rbf_type="Gaussian", der_used="1st order")
 print(f"lambda = {result.lambda_value:.3g}, R_inf = {result.resistance:.2f} Ohm")
 print(result.out_tau.shape, result.gamma.shape)
@@ -57,14 +57,16 @@ print(result.out_tau.shape, result.gamma.shape)
 
 ## Documentation
 
-The [documentation](https://ciuccislab.github.io/pyDRTtools/) covers the [quick start](https://github.com/ciuccislab/pyDRTtools/blob/master/docs/quickstart.md),
+The [documentation](https://github.com/ciuccislab/pyDRTtools/blob/master/docs/index.md) covers the [quick start](https://github.com/ciuccislab/pyDRTtools/blob/master/docs/quickstart.md),
 the [user guide](https://github.com/ciuccislab/pyDRTtools/blob/master/docs/user-guide.md) for the GUI, scripting and the `pyDRTtools batch`
-command line, the [methods](https://github.com/ciuccislab/pyDRTtools/blob/master/docs/methods/tau-convention.md) (with the run times of
-[Bayesian credible bands](https://github.com/ciuccislab/pyDRTtools/blob/master/docs/methods/bayesian.md)), the
-[API reference](https://ciuccislab.github.io/pyDRTtools/api-reference/). The
-[tutorial notebook](https://github.com/ciuccislab/pyDRTtools/blob/master/tutorial/tutorial-pyDRTtools.ipynb) recovers known
-synthetic DRTs step by step;
-[contributing](https://github.com/ciuccislab/pyDRTtools/blob/master/docs/contributing.md) explains how to run the checks.
+command line, and the [methods](https://github.com/ciuccislab/pyDRTtools/blob/master/docs/methods/tau-convention.md) (with the run times of
+[Bayesian credible bands](https://github.com/ciuccislab/pyDRTtools/blob/master/docs/methods/bayesian.md)).
+To view the generated API reference locally, run `python -m pip install ".[docs]"`
+and `python -m mkdocs serve` in the checkout, then open **API reference** on the local site.
+
+The [tutorial notebook](https://github.com/ciuccislab/pyDRTtools/blob/master/tutorial/tutorial-pyDRTtools.ipynb) recovers known
+synthetic DRTs step by step.
+[The contributing guide](https://github.com/ciuccislab/pyDRTtools/blob/master/docs/contributing.md) explains how to run the checks.
 The [user manual (PDF)](https://github.com/ciuccislab/pyDRTtools/blob/master/manual/pyDRTtools_User_Manual.pdf) walks through the GUI with screenshots.
 
 Users of MATLAB DRTtools: [pyDRTtools and DRTtools](https://github.com/ciuccislab/pyDRTtools/blob/master/docs/user-guide.md#pydrttools-and-drttools) lists what the two tools share and where they differ by design.

@@ -26,8 +26,10 @@ Plotting and file export are in `pyDRTtools.plotting` and `pyDRTtools.io`.
 `batch.GRID_SUMMARY_COLUMNS`, the scalar grid state of a ridge-based item
 (`edge_peak`, `edge_level_fast`, `grid_moved_fraction_fast`,
 `grid_moved_resistance_fast`, `grid_peak_shift_decades`, `unstable_peaks`,
-`requested_lambda`, `n_notes`). The `metadata.json` of each item holds the full
-state (`io.ridge_diagnostics`).
+`requested_lambda`, `n_notes`), followed by `impedance_unit`, the unit of the
+item's impedance values, and `io.SERIES_DIAGNOSTIC_KEYS` (`inductance_mode`,
+`discarded_inductive_points`, `relative_residual`) of `io.series_terms`. The
+`metadata.json` of each item holds the full state (`io.ridge_diagnostics`).
 
 ::: pyDRTtools.io.example_eis_path
 
@@ -59,6 +61,7 @@ grid `options.DEFAULT_TAU_MODE`, `options.DEFAULT_TAU_EXTENSION`
 | `options.DEFAULT_TAU_MODE` | `"1/(2pi f)"` | the `tau_mode` of the default grid |
 | `options.DEFAULT_TAU_EXTENSION` | `(0.0, 0.8)` | its `tau_extension`, 0.8 decade toward slow times |
 | `options.LEGACY_GRID` | `{"tau_mode": "1/f", "tau_extension": (0.0, 0.0)}`, read-only | the `1/f` grid of MATLAB DRTtools: `run_simple(path, **LEGACY_GRID)` runs on it |
+| `options.MAX_COLLOCATION_NODES` | `2000` | the most nodes of any collocation grid ([Grid size limit](methods/tau-convention.md#grid-size-limit)) |
 
 `LEGACY_GRID` is also importable from the package root,
 `pyDRTtools.LEGACY_GRID` ([The default collocation grid](methods/tau-convention.md#the-default-collocation-grid)). It is a read-only
@@ -79,7 +82,8 @@ gives a copy to edit.
 `PeakAnalysisResult.peak_table()` returns the fitted peaks as columns named
 as in DRTtools (`PEAK_TABLE_COLUMNS`: `peak_number`, `peak_height_ohm`,
 `mu_ln_tau`, `sigma_ln_tau`, `tau_peak_s`,
-`characteristic_frequency_peak_hz`) plus `peak_area_ohm`; `io.export_drt`
+`characteristic_frequency_peak_hz`) plus `peak_area_ohm` and `seed_origin`
+(`"drt_maximum"` or `"residual"`); `io.export_drt`
 writes it at the top of the `_peaks` companion and in the metadata sidecar
 ([Peak table](methods/peaks.md#peak-table)).
 
@@ -98,11 +102,21 @@ writes it at the top of the `_peaks` companion and in the metadata sidecar
 
 ::: pyDRTtools.lambda_selection.LambdaSelection
 
+`SimpleResult.lambda_summary()` (for a Bayesian or peak result
+`result.ridge.lambda_summary()`) joins `LambdaSelection.describe()`, which names
+both selectors after a fallback, and the peak sensitivity of `lambda_sensitivity`:
+
+::: pyDRTtools.grid_diagnostics.lambda_sensitivity_summary
+
 ## Spectrum
 
 ::: pyDRTtools.spectrum.EIS_object
 
 ::: pyDRTtools.spectrum.resolve_collocation_tau
+
+::: pyDRTtools.spectrum.collocation_node_count
+
+::: pyDRTtools.spectrum.require_collocation_size
 
 ## Basis and discretization
 
@@ -144,6 +158,7 @@ writes it at the top of the `_peaks` companion and in the metadata sidecar
         - export_figure
         - export_metadata
         - ridge_diagnostics
+        - series_terms
 
 ## Pretreatment
 

@@ -14,7 +14,9 @@ imaginary part `Z''` in Ω. pyDRTtools reads
   It is read by name like a CSV header, so freq, `Z'` and `Z''` must each be
   named once (`freq imag real`, `"freq" "Zim" "Zre"`, `freq Zmod Phase Zre Zim`)
   and other names mark extra columns; any other header, also a title line or
-  `col1 col2 col3`, is rejected.
+  `col1 col2 col3`, is rejected;
+- `.z` files (suffix `.z` or `.Z`), as Scribner's ZPlot writes them, or with
+  three plain columns ([ZPlot .z files](#zplot-z-files)).
 
 Text files may be UTF-8 (with or without a BOM), UTF-16 with a BOM, or
 Windows-1252.
@@ -116,11 +118,70 @@ these names even for Ω cm² data, the message takes the unit from its
 
 Invalid data raise `EISInputError`; the rules are on [Input checks](methods/pretreatment.md).
 
+### ZPlot .z files
+
+A `.z` file is read by its content. pyDRTtools takes it for ZPlot output when
+it has a line `End Comments`, a column header that names `Freq(Hz)` and
+another ZPlot column (`Ampl`, `Z'(a)`, ...), or a first line that starts with `ZPlot`. These
+layouts are read:
+
+- the comment block of settings that ends at `End Comments`, with the column
+  header as its last line, then the rows (ZPlot 2 and 3, `ZPLOT2 ASCII` in the
+  first line; tab-separated, shown here with spaces):
+
+  ```text
+  ZPLOT2 ASCII
+    Measured Data, ZPlot:       3.2c
+    ...
+    Freq(Hz)  Ampl  Bias  Time(Sec)  Z'(a)  Z''(b)  GD  Err  Range
+  End Comments
+  3.000000E+05  1.0000E-02  0.0000E+00  2.670000E+00  1.4777E+02  -1.1335E+01  0.0000E+00  0  3
+  ```
+
+- quoted title lines with the quoted column header just above the rows, with
+  no `End Comments` (ZPlotW, values separated by `, `).
+
+The values of a row are separated by tabs, by commas or by blanks; blank lines
+and comment lines among the rows are skipped. The columns are found by the
+names of the column header: `Freq(Hz)`, `Z'(a)` (the real part) and `Z''(b)`
+(the signed `Z''`, negative for a capacitive arc), in Ω. The names of a CSV
+header (above) are read too, and `Ampl`, `Bias`, `Time(Sec)` and the other
+columns are not read. A ZPlot file whose comment block has no column header
+is read at the positions of the ZPlot layout
+`Freq(Hz) Ampl Bias Time(Sec) Z'(a) Z''(b) GD Err Range`, so each of its rows
+must have these nine values. `Z'(a)` and `Z''(b)` are the fifth and the sixth
+column, never the second and the third, which hold the amplitude and the bias
+of the measurement.
+
+A `.z` file that is not ZPlot output is read as a TXT file, with everything
+above: whitespace-separated columns, an optional header that names them.
+Without a header it must have exactly three columns: frequency, `Z'` and
+`Z''`.
+
+These `.z` files are refused with `EISInputError`:
+
+- more than three columns without a header and without the ZPlot comment
+  block or column header, since pyDRTtools cannot tell which columns hold the
+  impedance (the first three of a ZPlot file are the frequency, the amplitude
+  and the bias);
+- a ZPlot column header that names no real or no imaginary part, since the
+  columns of a header are read by name only;
+- a file that starts with `ZPlot` but has neither `End Comments` nor a column
+  header, since its data cannot be told from its settings;
+- rows that are not numbers, rows with another number of values than the
+  column header (or than the nine of the layout), and a file with no rows
+  after its header.
+
+The sign convention, `imaginary=`, the sorting of rows in no monotonic order
+and the validation of the values are those of CSV and TXT files. A ZPlot
+export saved with the suffix `.txt` is not recognized as one: give it the
+suffix `.z`.
+
 ## The GUI
 
 Start the GUI with `pyDRTtools`, or with its alias `launchGUI`. `python -m pyDRTtools` also starts it from a source checkout, and
 `!pyDRTtools` from a Jupyter notebook. The window title gives the version,
-for example `pyDRTtools 2.5.1`.
+for example `pyDRTtools 2.5.6`.
 
 1. **Import.** Choose the **Imaginary Column** (see
    [Input files](#input-files)), then click **Import** in the **Data File**
@@ -156,7 +217,11 @@ for example `pyDRTtools 2.5.1`.
      frequency is kept. `induct_used=2` does the same in the API, the
      envelope suggestion `suggest_lambda_by_envelope` included, and the
      CLI. The sidecars of a GUI export record
-     `discarded_inductive_points` and `points_kept` under `run_options`;
+     `discarded_inductive_points` and `points_kept` under `run_options`.
+     A spectrum with an inductive tail (`Z'' > 0` at high frequency) needs
+     **Fitting with Inductance** or **Discard Inductive Data**. Without
+     either, the run warns and the summary shows a large relative residual
+     ([Series inductance and inductive tails](#series-inductance-and-inductive-tails));
    - **Derivative Order**: the penalty, `0th-order` (the L2 norm of
      the DRT), `1st-order` or `2nd-order` (of its first or second
      derivative; `der_used="0th order"`, `"1st order"`, `"2nd order"`), see
@@ -192,7 +257,8 @@ for example `pyDRTtools 2.5.1`.
      replaces `tau_mode` and `tau_extension`, and the exports record it under
      `run_options`, as for an API run with `tau_grid`. When `Custom range`
      is first chosen for a spectrum, the fields propose `[1/f_max, 1/f_min]`
-     rounded outward to whole decades at the points per decade of the data
+     rounded outward to whole decades at the points per decade of the data,
+     at most as many as keep the range within 2000 nodes
      (1e-7 s, 1000 s and 10 without data). A range you type stays while the
      spectrum stays; importing a spectrum proposes the range for it again. A
      field that is not a positive number, min ≥ max, fewer than one point per
@@ -212,8 +278,12 @@ for example `pyDRTtools 2.5.1`.
      `Custom range`, of the grid chosen before it). Simple DRT, Bayesian
      DRT and Peak Fit runs and the envelope scan use it, and Hilbert Transform
      runs as **τ grid** describes. It
-     is disabled, and not sent, while `Custom range` is selected. See
-     [Extending the collocation grid](methods/tau-convention.md#extending-the-collocation-grid);
+     is disabled, and not sent, while `Custom range` is selected. A grid of
+     more than 2000 nodes, which an extension of closely spaced frequencies
+     gives, is refused: the **Effective epsilon ε** field and its tooltip show
+     the message of the refusal, and a run shows it in an error dialog. See
+     [Extending the collocation grid](methods/tau-convention.md#extending-the-collocation-grid)
+     and [Grid size limit](methods/tau-convention.md#grid-size-limit);
    - **Known σ_n / Ohm**: tick **Externally justified** to supply a known noise
      level (one value, or `sigma_re; sigma_im`). The runs read it in the
      unit of the imported spectrum, which the label shows as **R_inf**
@@ -241,7 +311,10 @@ for example `pyDRTtools 2.5.1`.
      by default, as in the API and MATLAB DRTtools, or 95%), the number of
      chains and an optional seed; a blank seed draws one and reports it. The
      same seed repeats the run on the same machine with the same libraries
-     ([Chains, seeds and convergence](methods/bayesian.md#chains-seeds-and-convergence));
+     ([Chains, seeds and convergence](methods/bayesian.md#chains-seeds-and-convergence)).
+     On the example spectrum the default four chains of 750 draws gave R-hat
+     1.004 to 1.010 over 60 seeds on Windows, close to the 1.01 at which a run warns; more
+     samples per chain lengthen the run;
 3. **Run.** The boxes at the bottom of the left panel always stay visible:
    - **Run**: **Simple DRT** (the ridge DRT), **Bayesian DRT** (the DRT with a
      credible band) or **Hilbert Transform** (the BHT Kramers-Kronig
@@ -251,7 +324,7 @@ for example `pyDRTtools 2.5.1`.
      an end of the search interval, which is no interior optimum of the
      selector, reads `1e-08 (mGCV, boundary)`, and its tooltip suggests another
      method or a custom λ. When `GCV`, `mGCV`, `rGCV` or `kf` end on the
-     lower end and blocked validation finds a larger λ inside the search
+     lower end and blocked validation finds a λ that is not smaller inside the search
      interval, the run uses that λ instead and the field reads, for example, `0.0003981 (blocked-kf-1se)`
      (mGCV on `data_1.csv`, which on the default grid falls back through the
      [legacy-grid test](methods/lambda-selection.md#the-legacy-grid-test-of-the-default-grid)),
@@ -277,36 +350,74 @@ for example `pyDRTtools 2.5.1`.
      ([Seeds](methods/peaks.md#seeds)). After the run the status bar names
      the peaks, for example "2 Gaussian peak(s) fitted to the DRT, at
      tau = 0.1, 1.62 s.", and **Details** lists each one (tau, height,
-     width in decades and in ln tau, area) and the relative L2 error of the
-     fit.
+     width in decades and in ln tau, area, and whether it was seeded on a
+     maximum of the DRT or on the residual) and the relative L2 error of the
+     fit against the ridge DRT, which says how closely the Gaussians follow
+     that curve, not whether they are separate processes
+     ([Accuracy](methods/peaks.md#accuracy)). **Low freq. first** and
+     **High freq. first** fit one peak after the other and can leave a large
+     residual, which only that error reports: on 50 Ω at 1 ms and 30 Ω at 1 s
+     (λ = 0.001, three peaks) it is 80 % and 52 %, against 5.6 % with **Most
+     prominent**, and above 25 % the run warns.
+
+     The components describe the regularized DRT curve, not the processes of
+     the cell. Their number is your choice, and the peak-fit error is
+     measured against that curve, not against the true distribution, so a
+     small error does not show that the components are processes. On a broad
+     feature they can be badly wrong: two ZARCs with φ = 0.4 (30 Ω at 1 ms,
+     15 Ω at 1 s) give a DRT with a single resolvable maximum, and a
+     two-component fit (λ = 0.001) returns 6.59 Ω at 0.544 ms and 38.50 Ω at
+     17.95 ms with an error of 4.87 %: the resistances are the wrong way
+     round, and the slower component lies 1.75 decades faster than the slow
+     process. The exported peak table (the `_peaks` companion and
+     `drt_peaks.csv`) carries no note of this, since its first line must stay
+     its column header; read its components with this limit in mind.
 
    Runs execute in the background on a copy of the data; **Cancel run** stops
    at the next checkpoint and the window shows the data without a result. The
-   status bar shows a one-line summary of the run. When the run warned or
+   status bar shows a one-line summary of the run: λ and the selector (after
+   a [lower-end fallback](methods/lambda-selection.md#which-selector-ran)
+   both selectors and that the fallback ran, as in "lambda = 0.001
+   (blocked-kf-1se, by fallback from the requested mGCV, which selected
+   2.19727e-06)", followed by the fallback reason), the
+   series terms (whether L was fitted, left out or its inductive points
+   discarded, and how many; the fitted L; R_inf) and, for a ridge-based run,
+   the relative residual ‖fit − data‖ / ‖data‖. A BHT run gives the L_0 and
+   R_inf of its own fit. When the run warned or
    carries [run notes](methods/tau-convention.md#run-notes), which most runs
    do (the peaks that move with λ), the summary stays and ends with
    "; warnings in Details.", "; notes in Details." or "; warnings and notes
    in Details.", for example "Simple DRT run completed. lambda = 0.001
-   (custom); notes in Details.", and it stays on screen until the next
-   message. **Details** lists every
-   warning and note of the run, and one line each for the grid state: the
-   end levels when an end is flagged, the
+   (custom). Series terms: L not fitted (Fitting w/o Inductance), R_inf =
+   10.00448 Ohm. Relative residual 0.22 %; notes in Details." for the
+   bundled example, and it stays
+   on screen until the next message. **Details** opens with the same
+   summary (a Bayesian run adds the λ sentence below its sampling summary),
+   followed by the peak sensitivity: the number of DRT peaks at λ/10, λ and
+   10λ, and each peak that moves by more than 0.1 decades or vanishes, with
+   its match at λ/10 and 10λ
+   ([Peak stability](methods/tau-convention.md#peak-stability)), so that
+   the selector, λ and the peaks that depend on λ are read together. A run
+   without warnings can still miss a weak process
+   ([What a quiet run does not show](methods/lambda-selection.md#what-a-quiet-run-does-not-show)).
+   **Details** then lists every warning and note of the run, and one line each
+   for the grid state: the end levels when an end is flagged and the
    [grid comparison](methods/tau-convention.md#grid-comparison) when it
    noted or warned (the share and Ohm moved past the fast end, the fastest
-   peak before and after), each peak that moves with λ (the run notes list
-   them together, in one note;
-   [Peak stability](methods/tau-convention.md#peak-stability)), and the λ
-   the requested selector chose beside the one used when a fallback replaced
-   it. **Extend τ grid** appears beside the run buttons when the run proposes
+   peak before and after). **Extend τ grid** appears beside the run buttons when the run proposes
    a `suggested_tau_extension`: for a peak at an end of the grid, a DRT that
    has not decayed at its fastest collocation time, or a grid comparison that
    warns. A grid that reaches `1/(2 pi f_max)`, the fastest time the data
    constrain, proposes nothing for its fast end: the default grid does, so
-   there the button appears only for a flagged slow end, and the warning of
-   a flagged fast end says that the process lies at or beyond the limit of
-   the measured band, so that the data determine neither R_inf nor the
-   position of the fastest peak, which only a measurement to higher
-   frequencies resolves ([Grid diagnostics](methods/tau-convention.md#grid-diagnostics)).
+   there the button appears only for a flagged slow end. The warning of a
+   flagged fast end there reports what the grid comparison measured (how far
+   the fastest peak and R_inf moved when the grid was continued), says that
+   the data fix neither R_inf nor the position of the fastest peak, and
+   lists possible causes without choosing one: a broad relaxation tail,
+   truncation of the measured band with resistance moved into R_inf, or a
+   fast process at or beyond the limit that the data do not resolve. Only a
+   measurement to higher frequencies tells them apart
+   ([Grid diagnostics](methods/tau-convention.md#grid-diagnostics)).
    Errors are shown in a dialog and never close the
    window; a failed run is titled **DRT Fit Failed**, **Bayesian Sampling
    Failed**, **BHT Fit Failed** or **Peak Fit Failed**. Closing the window during a run asks first; **No** keeps the run
@@ -330,18 +441,33 @@ for example `pyDRTtools 2.5.1`.
    exported file gets a `.metadata.json` sidecar with the package version and
    the options of the run (from the GUI also the imaginary convention applied
    at the import, `imaginary`, and its origin, `imaginary_source`), the
-   fitted λ, R_inf (`resistance`) and L (`inductance`), and the diagnostics
-   of the run. Those of a Simple run, and of the ridge run under a Bayesian
+   fitted λ, R_inf (`resistance`) and L (`inductance`), the unit of the
+   impedance values (`impedance_unit`: that of the run, or, for a figure
+   saved before any run, `method` `"none"`, that of the imported spectrum),
+   and the diagnostics of the run. The diagnostics of every run hold its
+   `inductance_mode` (`"fitted"`, `"excluded"` or `"discarded"`), its
+   `discarded_inductive_points` and the `relative_residual` of a ridge fit
+   (`null` for BHT), as the summary shows them. Those of a Simple run, and of the ridge run under a Bayesian
    or peak run, are the λ selection (with `requested_lambda`, the λ of the
    requested selector before any fallback, and `fallback` and
-   `fallback_trigger`, what became of a fallback and what asked it), `noise_diagnostics`,
+   `fallback_trigger`, what became of a fallback and what asked it), `noise_diagnostics`
+   (its `sigma_re` and `sigma_im` are, with `source` `"estimated"`, a residual scale:
+   noise plus model misfit),
    `window_fractions`, `warnings`, `notes` and the grid state of the result:
    `edge_peak`, `edge_level` (`[fast, slow]`), `suggested_tau_extension`,
    `lambda_sensitivity` (with its peaks and their stability) and
    `grid_sensitivity` (every field of `GridSensitivity`, or `null`); pairs
    are lists and NaN is `null`. A BHT sidecar holds the status, the scores
    and the BHT's own R_inf and L with their variances. The DRT table keeps
-   its columns; its metadata rows give L, R and λ. CSV cells that a spreadsheet would read as a formula are prefixed
+   its columns; its metadata rows give L, R, the shape factor, both λ
+   selectors and λ. The third cell of the `L` row says how L was treated
+   (`fitted`, `excluded` or `discarded`, the `inductance_mode` of the
+   sidecar) and that of the `R` row gives the unit of the table (`Ω`,
+   `Ω cm²`, ...), so the table states them without its sidecar, as in
+   `L,7.390662495205714e-07,fitted,` and `R,0.1117649137293277,Ω cm²,`; these
+   cells were empty before 2.5.3, and the rows, their order and the header are
+   unchanged. The EIS fit table gives the two selectors and λ; its unit, L and
+   R_inf are in the sidecar. CSV cells that a spreadsheet would read as a formula are prefixed
    with `'`. A `.csv` table is comma-separated UTF-8 with a byte-order mark,
    so that Excel decodes it; a `.txt` table is tab-separated UTF-8 without
    one. Every table ends its lines with CRLF on every platform, also the
@@ -431,6 +557,15 @@ assembly and one more solve, and `grid_check=False` skips it. `compare_grids(pat
 returns both runs and the comparison, for any `tau_extension` added; the
 continued run skips its own comparison (its `grid_sensitivity` is `None`).
 
+No collocation grid may have more than `MAX_COLLOCATION_NODES` (2000) nodes
+([Grid size limit](methods/tau-convention.md#grid-size-limit)). A run
+whose grid would have more, as an extension of closely spaced frequencies gives,
+raises `EISInputError` before anything is built, with the node count, the mean
+spacing, the size of one dense matrix and a bounded `tau_grid` to use instead;
+a longer `tau_grid` raises `OptionError`. A grid comparison whose continued grid
+would exceed the limit is skipped: the run returns its fit, with
+`grid_sensitivity=None` and the reason among its notes.
+
 `fallback_on_boundary` (default `"auto"`) decides what a lower-end `GCV`,
 `mGCV`, `rGCV` or `kf` selection becomes: `"auto"` uses `blocked-kf-1se` when
 it selects a larger λ (as on `data_1.csv` and `LIB_data.txt`) and keeps the
@@ -479,6 +614,118 @@ print(peaks.component_centers_log_tau, peaks.relative_l2_error)
 ```
 
 A run works on a copy of `entry` and never modifies it.
+
+### Series inductance and inductive tails
+
+The DRT is nonnegative, so a ridge model gives `Z'' <= 0` at every
+frequency. Cable or winding inductance makes `Z''` positive at high
+frequency, and a model without a series inductance cannot fit those points.
+The GUI and the API start from different inductance settings:
+
+| | Inductance at start | Option |
+| --- | --- | --- |
+| GUI | **Fitting w/o Inductance**, as MATLAB DRTtools | `induct_used=0` |
+| API (`run_simple`, `run_bayesian`, `run_peak_analysis`, `run_batch`) and command line | with inductance | `induct_used=1` |
+| Hilbert transform (`run_bht_consistency`, **Hilbert Transform**) | L_0 is always fitted | default `induct_used=0`; `2` discards the inductive points first |
+
+The same spectrum therefore fits well from a script and can fit badly from
+the GUI. A ZARC with 20 µH of cable inductance:
+
+```python
+import warnings
+
+import numpy as np
+
+from pyDRTtools import EIS_object, io, run_simple
+
+# A ZARC (3 Ohm at 20 ms) with R_inf = 0.8 Ohm and 20 uH of cable inductance: 26 of 65 points have Z'' > 0.
+freq = np.logspace(6, -2, 65)
+z = 0.8 + 3 / (1 + (2j * np.pi * freq * 0.02) ** 0.8) + 2j * np.pi * freq * 20e-6
+entry = EIS_object(freq, z.real, z.imag)
+
+for induct_used in (0, 1, 2):  # 0: the GUI's start; 1: the API default
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # result.warnings keeps them
+        result = run_simple(entry, induct_used=induct_used, cv_type="custom", reg_param=1e-3)
+    terms = io.series_terms(result)
+    print(
+        f"induct_used={induct_used}: {terms['inductance_mode']}, {terms['discarded_inductive_points']} points discarded,"
+        f" L = {terms['inductance']:.3g} H, R_inf = {terms['resistance']:.4g} Ohm,"
+        f" relative residual {100 * terms['relative_residual']:.3g} %, {len(result.warnings)} warning(s)"
+    )
+```
+
+```text
+induct_used=0: excluded, 0 points discarded, L = 0 H, R_inf = 0.8252 Ohm, relative residual 99.5 %, 1 warning(s)
+induct_used=1: fitted, 0 points discarded, L = 2e-05 H, R_inf = 0.8 Ohm, relative residual 0.00545 %, 0 warning(s)
+induct_used=2: discarded, 26 points discarded, L = 0 H, R_inf = 0.8523 Ohm, relative residual 0.38 %, 0 warning(s)
+```
+
+Without inductance, the run warns (a `UserWarning`, kept in
+`result.warnings`) when the spectrum has an inductive tail: at least 4
+points with `Z'' >= 0` at the high-frequency end (the points that
+`induct_used=2` would drop), with `Z''` rising strictly with frequency over
+the 6 highest frequencies, as `omega L` does. The warning gives the number
+of points and suggests fitting the inductance (`induct_used=1`,
+**Fitting with Inductance**). It also offers to discard the points
+(`induct_used=2`, **Discard Inductive Data**) if at least five would
+remain. One, two or three noisy points of a capacitive arc
+above zero do not trigger it. Neither does a fit of the real part only
+(`data_used="Re Data"`), which an inductance does not change. The warning
+fires in Simple, Bayesian and peak runs, and a batch lists it with the item's
+other warnings.
+
+That rule needs a run of strictly rising values, so one value that breaks
+the ordering silences it. A second warning, computed from the data alone,
+does not depend on the order of the points (since 2.5.4). When the run rule is
+silent, a fit without inductance of the imaginary part still warns if the
+positive `Z''` values alone bound its relative residual from below by 4 % or
+more: no model with `Z'' <= 0` everywhere can leave less than
+b = ‖max(`Z''`, 0)‖ / ‖Z‖ over the fitted points. The warning quotes b
+and names the causes that the data cannot tell apart: an inductive tail, an
+instrument artefact at high frequency, an imaginary column of the opposite
+sign convention, or noise of about 5 % of |Z| or more. Check the sign on
+import even if neither rule warns. The message appears in the warnings
+column of `batch_summary.csv`. The fit, status, exit code and success counts
+stay the same. The Hilbert transform always fits L_0 and gives neither
+warning.
+
+The warning is meant to catch every tail whose noise-free bound is at least
+5 %. Noise can move b in either direction; at 3 % noise it lowered b by up
+to 0.43 points, so the threshold is 4 %. It was checked on one circuit (a
+ZARC with a series inductance), with 400 draws per combination of
+inductance, frequency grid (10 or 20 points per decade to 100 kHz or 1 MHz)
+and white multiplicative noise (0.1, 1 or 3 %), on draws not used to choose
+it:
+
+- The two checks together flagged all 40,800 tails in the 102 cells
+  with noise-free b of at least 5 %.
+- With no inductance the bound stayed below 4 % throughout (at most
+  2.45 % on three seeds). The run rule alone flagged up to 3 of 400
+  spectra (0.75 %).
+- Small tails can pass both checks. At 0.2 µH and 20 points per decade
+  to 100 kHz, b was about 0.9 % before noise. The checks missed 252 of
+  400 tails at 1 % noise and 389 of 400 at 3 % noise.
+- Noise alone reaches the threshold. Without any inductance, on four
+  circuits with 20,000 draws each, the bound reached 4 % in no spectrum at
+  3 % noise, in at most 0.01 % of them at 4 %, in up to 5.6 % at 5 % and
+  in up to 50 % at 6 %.
+
+These rates describe this simulation only: one circuit family, one noise
+model, 400 draws per cell. The bundled measured spectra
+with an inductive tail have b below 0.5 %, and the run rule warns on them.
+
+`io.series_terms(result)` gathers how the run treated the inductance
+(`inductance_mode`: `"fitted"`, `"excluded"` or `"discarded"`), the
+`discarded_inductive_points`, the fitted `inductance` and `resistance`, the
+`lambda` used and the `relative_residual`. The GUI summary and **Details**, the
+`batch_summary.csv` columns and the `.metadata.json` sidecars show the same
+values. `relative_residual` (`SimpleResult.relative_residual`) is
+‖fit − data‖ / ‖data‖ over the parts that `data_used` fits, and over the
+points kept after a discard. pyDRTtools shows it but does not judge it: noise
+sets its floor, and a small residual does not show that the model is right.
+An automatic λ selection can pick a different λ for each inductance option:
+the summaries name the λ of each run.
 
 ### Plotting functions
 
@@ -591,11 +838,17 @@ seed, R-hat, ESS and the warnings of the band, and last the scalar grid state of
 `edge_peak`, `edge_level_fast`, `grid_moved_fraction_fast`, `grid_moved_resistance_fast`,
 `grid_peak_shift_decades` (empty without a peak near the fast end), `unstable_peaks` (how many peaks move with λ),
 `requested_lambda` and `n_notes`; these cells are empty for a failed or a BHT item, and the grid columns when the
-grid comparison did not run), a `failures.csv` when an item failed, and one
+grid comparison did not run; after them comes `impedance_unit`, the unit of the resistance and inductance, `Ω` or an
+area-specific unit such as `Ω cm²`, empty for a file that could not be read, and last `inductance_mode`,
+`discarded_inductive_points` and `relative_residual`, as in `metadata.json`; a BHT item fills `resistance`,
+`inductance` and the first two with the R_inf and L_0 of its own fit and leaves `lambda` and `relative_residual`
+empty), a `failures.csv` with the same columns
+when an item failed, and one
 folder per input with `metadata.json`, which also records a failure with its
 error and, under `run_options`, the options of the batch (those of a failed
 item are the ones asked for), the convention applied (`imaginary`) and its origin
-(`imaginary_source`). A
+(`imaginary_source`), and the `impedance_unit` of the file, also for an item
+that failed after the file was read. A
 successful Simple or Bayesian item adds `drt.csv` and `eis_fit.csv`; a BHT
 item has only `metadata.json`. Existing folders are never overwritten, and a
 repeated input name gets a suffix (`1ZARC`, `1ZARC_2`); the
@@ -619,8 +872,9 @@ pyDRTtools batch spectrum1.csv --output-dir bands --method bayesian --seed 123 -
 pyDRTtools batch --help
 ```
 
-The command prints the λ of each file (and, for a Bayesian batch, its
-convergence summary), a line `WARNING <input file>: <text>` for each warning of
+The command prints the λ summary of each file, `lambda_summary()`: λ, the
+selector that set it (both selectors after a fallback) and the peak sensitivity
+(and, for a Bayesian batch, its convergence summary), a line `WARNING <input file>: <text>` for each warning of
 that file, and a last line that counts the files, such as
 `processed 2 files: 2 succeeded (1 with warnings), 0 failed`; the errors of
 failed files go to standard error as `FAILED <input file>: <error>`. The
@@ -696,8 +950,9 @@ has its own end points and spacing.
   `tau_mode="1/(2pi f)"` and a custom `tau_grid`; `tau_grid`
   `'reciprocal_frequency'`, `'characteristic_time'` and a custom range).
 - Custom range: at least 1 point per decade and at most 2000 nodes in both
-  tools (`--tau-grid` takes N from 2 to 2000; a `tau_grid` array passed to
-  the functions is not limited).
+  tools (`--tau-grid` takes N from 2 to 2000; in pyDRTtools every
+  collocation grid has at most 2000 nodes, a `tau_grid` array passed to the
+  functions included).
 - The fit. With the same settings the two tools return the same result:
 
   | Basis, penalty, inductance | R_inf pyDRTtools / Ω | R_inf DRTtools / Ω |
@@ -711,8 +966,8 @@ has its own end points and spacing.
   | Piecewise linear, 1st, without L | 0.1113765029 | 0.1113765029 |
 
   R_inf agrees to 1e-9 Ω or better in all seven cases.
-- The noise estimate: 5.71e-4 Ω without inductance and 1.16e-4 Ω with it,
-  in both.
+- The residual scale (noise plus model misfit) that a run without σ_n
+  estimates: 5.71e-4 Ω without inductance and 1.16e-4 Ω with it, in both.
 - The BHT hyperparameters: where the data do not bound σ_λ, both tools report
   it at the upper end of the search, with `sigma_lambda_at_limit` True in the
   optimizer diagnostics of that part ([BHT](methods/bht.md#hyperparameters-and-reproducibility)).
@@ -730,7 +985,7 @@ has its own end points and spacing.
 - The peak table: both tools export the fitted peaks with the same column
   names, `peak_number`, `peak_height_ohm`, `mu_ln_tau`, `sigma_ln_tau`,
   `tau_peak_s` and `characteristic_frequency_peak_hz`; pyDRTtools adds
-  `peak_area_ohm` ([Peak table](methods/peaks.md#peak-table)).
+  `peak_area_ohm` and `seed_origin` ([Peak table](methods/peaks.md#peak-table)).
 - The edge-peak warning: a maximum with a prominence of at least 5 % of
   max γ within 2 FWHM of the basis of a grid end, at most a quarter of the
   grid span in ln τ. pyDRTtools also flags the fast end when the DRT
@@ -770,7 +1025,7 @@ has its own end points and spacing.
 | Choosing λ | `custom`, `GCV`, `mGCV`, `rGCV`, `LC`, `re-im`, `kf`, `blocked-kf-1se`, over λ from 1e-8 to 1e2 ([Lambda selection](methods/lambda-selection.md)) | Manual, Automatic: min CV, Automatic: one-SE CV; 5 interleaved folds over ρ = λ/λ_ref from 1e-4 to 1e2 |
 | Nearest pairs | `kf`: also 5 interleaved folds, on a λ grid refined around the minimum | Automatic: min CV (`rule = 'minimum_mean'`) |
 | | `blocked-kf-1se`: contiguous frequency blocks with guard gaps, standard error std/√F over the F blocks of a layout, averaged over 10 layouts, at least 40 frequencies. Not the same rule: on `data_1.csv` at 1st order pyDRTtools gives λ = 2.5e-3 without L and 1.6e-4 with L, DRTtools 1.1e-2 and 3.5e-5 | Automatic: one-SE CV (`rule = 'one_standard_error'`): the 5 interleaved folds, standard error std/√K over the K = 5 folds |
-| A choice at the lower end of the search | a `GCV`, `mGCV`, `rGCV` or `kf` choice is replaced by the `blocked-kf-1se` choice when that is larger (`fallback_on_boundary="auto"`) | a min CV choice is replaced by the one-SE choice when that is larger (`fallback_on_boundary = 'auto'`) |
+| A choice at the lower end of the search | a `GCV`, `mGCV`, `rGCV` or `kf` choice is replaced by the `blocked-kf-1se` choice when that is not smaller (`fallback_on_boundary="auto"`) | a min CV choice is replaced by the one-SE choice when that is larger (`fallback_on_boundary = 'auto'`) |
 | Penalty order under automatic selection | never changed by a selector | chosen together with λ among the 1st and 2nd orders the basis allows; both controls are locked |
 | Bayesian sampling | four chains of 750 draws by default (`n_chains`, `NMC_sample`), half discarded (`burn_in`), with R-hat | one chain, 20000 transitions by default, half discarded |
 | Credible level | 95 % or 99 % in the GUI; any `credible_level` in the API (default 0.99) | 99 % in the GUI; any `interval_probability` in the API (default 0.99) |
@@ -824,8 +1079,8 @@ has its own end points and spacing.
   DRTtools reads the first three columns as frequency, `Z'` and `Z''`
   whatever the header names them, so these two headers give other values
   there.
-- **MAT files.** Only DRTtools reads `.mat` files; pyDRTtools reads `.csv`
-  and `.txt`.
+- **MAT files.** Only DRTtools reads `.mat` files; pyDRTtools reads `.csv`,
+  `.txt` and `.z`.
 - **Exported tables.** pyDRTtools refuses its own DRT and EIS fit exports
   with a message that names the table and says what to import instead
   ([Input files](#input-files)). DRTtools reads the fitted spectrum

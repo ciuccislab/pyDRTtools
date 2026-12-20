@@ -1,5 +1,6 @@
 """Tests for the row order of imported files, the names of the exported tables and the refusal of reimported ones."""
 
+import json
 import os
 import re
 import warnings
@@ -7,9 +8,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from conftest import EPS, EXAMPLE, read_table
+from conftest import EPS, EXAMPLE, ROOT, example_subset, expected_warnings, read_table
 
-from pyDRTtools import api, io
+from pyDRTtools import api, cli, io
 from pyDRTtools.exceptions import EISInputError, ExportError
 
 RIDGE = {"cv_type": "custom", "reg_param": 1e-3}
@@ -481,3 +482,148 @@ def test_a_file_that_is_no_export_keeps_its_own_error(tmp_path):
     with pytest.raises(EISInputError, match="Could not identify required impedance columns"):
         api.load_eis_file(path)
     assert io.export_refusal(tmp_path / "missing.csv") is None
+
+
+# ---------------------------------------------------------------------------
+# what a saved result says about its run: lambda selection, series terms, unit
+# ---------------------------------------------------------------------------
+
+# The fallback of mGCV on LIB_data.txt on the default grid: interior there, on the lower end on the grid 1/f.
+LIB_FALLBACK = (
+    r"^mGCV selected lambda=\S+ on the collocation grid of the run and lambda=1e-08, the lower end of the search "
+    r"interval \[1e-08, 100\], on the grid tau = 1/f; blocked-kf-1se was used instead\.$"
+)
+
+
+@pytest.fixture(scope="module")
+def fallen_back(tmp_path_factory):
+    """LIB_data.txt written in Ohm cm^2 and fitted at the API defaults (mGCV, L fitted): mGCV falls back to
+    blocked-kf-1se, and four of the six peaks at the selected lambda are unstable over lambda/10 to 10 lambda."""
+    rows = np.loadtxt(ROOT / "tutorial" / "data" / "measured" / "LIB_data.txt")
+    path = tmp_path_factory.mktemp("asr") / "LIB_data_asr.csv"
+    text = "".join(",".join(map(repr, map(float, row))) + "\n" for row in rows)
+    path.write_text("freq (Hz),Zreal (Ohm cm^2),Zimag (Ohm cm^2)\n" + text, encoding="utf-8")
+    with expected_warnings(LIB_FALLBACK):
+        return api.run_simple(path)
+
+
+def _sidecar(result, path):
+    io.export_drt(result, path)
+    return json.loads(Path(f"{path}.metadata.json").read_text(encoding="utf-8"))
+
+
+def test_the_sidecar_of_a_run_that_fell_back_records_its_selectors_series_terms_and_unstable_peaks(
+    fallen_back, tmp_path
+):
+    # The "Interpretation" acceptance check of the 2.5.1 audit: the saved result names the selector that ran, the
+    # series terms and the unstable peaks. Every field is read by key, so a field that goes missing fails here.
+    result, selection = fallen_back, fallen_back.lambda_selection
+    metadata = _sidecar(result, tmp_path / "drt.csv")
+    recorded = metadata["diagnostics"]["lambda_selection"]
+    assert (recorded["requested_method"], recorded["effective_method"]) == ("mGCV", "blocked-kf-1se")
+    assert (recorded["fallback"], recorded["fallback_trigger"]) == ("used", "legacy_lower_end")
+    assert recorded["fallback_reason"] == selection.fallback_reason
+    assert re.match(LIB_FALLBACK, recorded["fallback_reason"])
+    assert recorded["requested_lambda"] == selection.requested_lambda < metadata["lambda"] == result.lambda_value
+    assert metadata["resistance"] == result.resistance > 0.0
+    assert metadata["inductance"] == result.inductance > 0.0
+    assert metadata["run_options"]["induct_used"] == 1 and metadata["diagnostics"]["inductance_mode"] == "fitted"
+    assert metadata["impedance_unit"] == "Ω cm²"
+    unstable = metadata["diagnostics"]["lambda_sensitivity"]["unstable_peaks"]
+    assert unstable == list(result.lambda_sensitivity["unstable_peaks"]) and len(unstable) == 4
+
+
+def test_the_summary_says_that_the_fallback_ran_and_names_both_selectors(fallen_back, tmp_path):
+    # Every number of the summary is the one of the sidecar.
+    metadata = _sidecar(fallen_back, tmp_path / "drt.csv")
+    recorded = metadata["diagnostics"]["lambda_selection"]
+    sensitivity = metadata["diagnostics"]["lambda_sensitivity"]
+    summary = fallen_back.lambda_summary()
+    assert summary.startswith(
+        f"lambda = {metadata['lambda']:.6g} ({recorded['effective_method']}, by fallback from the requested "
+        f"{recorded['requested_method']}, which selected {recorded['requested_lambda']:.6g}). "
+        f"{recorded['fallback_reason']} Peak sensitivity: 7, 6 and 4 DRT peaks at lambda/10 = "
+        f"{sensitivity['lambda'][0]:.3g}, lambda = {metadata['lambda']:.3g} and 10 lambda = "
+        f"{sensitivity['lambda'][2]:.3g}; 4 of the 6 at lambda move by more than 0.1 decades or vanish"
+    )
+    for low, tau, high in sensitivity["peak_neighbours"]:
+        matches = ", ".join("absent" if match is None else f"{match:.3g} s" for match in (low, high))
+        assert (f"{tau:.3g} s ({matches})" in summary) is (tau in sensitivity["unstable_peaks"])
+
+
+def test_the_summary_of_a_run_that_kept_its_selector_names_it_alone(tmp_path, capsys):
+    # mGCV keeps its interior lambda on the example: one selector, no fallback; the batch prints the same summary.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        result = api.run_simple(EXAMPLE)
+        assert cli.main(["batch", str(EXAMPLE), "--output-dir", str(tmp_path / "out")]) == cli.EXIT_OK
+    metadata = _sidecar(result, tmp_path / "drt.csv")
+    recorded = metadata["diagnostics"]["lambda_selection"]
+    assert recorded["requested_method"] == recorded["effective_method"] == "mGCV" and recorded["fallback"] == ""
+    summary = result.lambda_summary()
+    assert summary.startswith(f"lambda = {metadata['lambda']:.6g} (mGCV). Peak sensitivity: ")
+    assert "blocked-kf-1se" not in summary and "fallback" not in summary
+    assert f": {summary}\n" in capsys.readouterr().out
+
+
+def test_a_summary_without_a_lambda_sensitivity_or_peaks_says_so():
+    from pyDRTtools.grid_diagnostics import lambda_sensitivity_summary
+
+    assert lambda_sensitivity_summary(None) == "Peak sensitivity: not computed, as the run notes say."
+    empty = {"lambda": (1e-4, 1e-3, 1e-2), "peaks": ((), (), ()), "peak_neighbours": (), "unstable_peaks": ()}
+    assert lambda_sensitivity_summary(empty) == (
+        "Peak sensitivity: 0, 0 and 0 DRT peaks at lambda/10 = 0.0001, lambda = 0.001 and 10 lambda = 0.01."
+    )
+
+
+@pytest.mark.parametrize("suffix", [".csv", ".txt"])
+def test_the_drt_table_states_the_unit_how_l_was_treated_r_inf_and_the_selectors(fallen_back, tmp_path, suffix):
+    # The third cell of the L and R rows, empty before, says how L was treated and the unit of the table; the
+    # first column, the header and the numbers are unchanged, and the table is still refused as an import.
+    path = tmp_path / f"drt{suffix}"
+    metadata = _sidecar(fallen_back, path)
+    rows = read_table(path)
+    assert rows[0] == ["L", repr(metadata["inductance"]), "fitted", ""]
+    assert rows[1] == ["R", repr(metadata["resistance"]), "Ω cm²", ""]
+    assert [row[:2] for row in rows[5:8]] == [
+        ["lambda_selection_requested_method", "mGCV"],
+        ["lambda_selection_effective_method", "blocked-kf-1se"],
+        ["lambda_selected", repr(metadata["lambda"])],
+    ]
+    assert rows[8] == ["L", "R", "tau", "gamma"]
+    np.testing.assert_array_equal(np.asarray(rows[9:], dtype=float)[:, 3], fallen_back.gamma)
+    with pytest.raises(EISInputError, match="is a DRT export of pyDRTtools"):
+        api.load_eis_file(path)
+
+
+@pytest.mark.parametrize(("induct_used", "mode"), [(0, "excluded"), (2, "discarded")])
+def test_the_drt_table_of_every_ridge_method_states_how_l_was_treated_and_the_unit(induct_used, mode, tmp_path):
+    ridge = dict(RIDGE, induct_used=induct_used)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        results = {
+            "simple": api.run_simple(example_subset(), **ridge),
+            "bayesian": api.run_bayesian(example_subset(), NMC_sample=20, burn_in=5, n_chains=1, seed=1, **ridge),
+            "peak": api.run_peak_analysis(example_subset(), N_peaks=2, peak_method="combine", **ridge),
+        }
+    for name, result in results.items():
+        io.export_drt(result, tmp_path / f"{name}.csv")
+        rows = read_table(tmp_path / f"{name}.csv")
+        assert rows[0][:3] == ["L", "0.0", mode] and rows[1][:3] == ["R", repr(result.ridge.resistance), "Ω"], name
+
+
+def test_a_text_file_that_the_csv_module_cannot_split_is_refused_as_input_and_does_not_stop_a_batch(tmp_path):
+    """A ``.txt`` that opens a quote and never closes it: the readers refuse it, and the check whether it is an export
+    of pyDRTtools then met a field longer than the limit of the ``csv`` module. The ``_csv.Error`` escaped
+    ``load_eis_file``, which documents ``EISInputError``, and stopped ``run_batch`` at that file."""
+    rows = "".join(f"{10.0 ** (5 - 0.25 * k)}\t{1.0 + 0.01 * k}\t{-0.5 + 0.01 * k}\n" for k in range(24))
+    broken = tmp_path / "quote.txt"
+    broken.write_text('"Sample A\n' + rows * 600, encoding="utf-8", newline="")
+    assert broken.stat().st_size > 131072  # the default field limit of the csv module
+    with pytest.raises(EISInputError):
+        api.load_eis_file(broken)
+    with pytest.raises(EISInputError):
+        api.EIS_object.from_file(broken)
+    batch = api.run_batch([broken, EXAMPLE], cv_type="custom", reg_param=1e-3)
+    assert [item.status for item in batch.items] == ["failed", "succeeded"]
+    assert batch.items[0].exception_type == "EISInputError" and str(broken) in batch.items[0].error

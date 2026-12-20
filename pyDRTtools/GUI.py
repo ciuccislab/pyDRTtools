@@ -15,17 +15,17 @@ import numpy as np
 from PyQt5 import QtCore, QtGui, QtWidgets
 from PyQt5.QtWidgets import QFileDialog, QMessageBox
 
-from . import api, io, layout, options, plotting, rbf_kernels
+from . import api, grid_diagnostics, io, layout, options, plotting, rbf_kernels
 from ._version import __version__
 from .about import AUTHORS, CITATION, HOMEPAGE, ISSUES, about_text
-from .bayesian import importing_script_in_worker
+from .bayesian import RHAT_MAX, _show_diagnostic, importing_script_in_worker
 from .exceptions import CancelledByCallback, EISInputError, OptionError, PyDRTtoolsError, SolverError
 from .gui_style import GUI_STYLESHEET, apply_light_palette, configure_gui_typography, polish_widget_typography
 from .lambda_selection import suggest_lambda_by_envelope
 from .options import (
     COMBINED,
     IM_DATA,
-    MAX_CUSTOM_TAU_NODES,
+    MAX_COLLOCATION_NODES,
     MAX_TAU_EXTENSION_DECADES,
     MIN_RETAINED_DRAWS,
     RE_DATA,
@@ -35,9 +35,22 @@ from .options import (
     RidgeOptions,
 )
 from .pretreatment import discard_high_freq_inductive
-from .results import METHOD_BAYESIAN, METHOD_BHT_CONSISTENCY, METHOD_PEAK_ANALYSIS, METHOD_SIMPLE
+from .results import (
+    METHOD_BAYESIAN,
+    METHOD_BHT_CONSISTENCY,
+    METHOD_PEAK_ANALYSIS,
+    METHOD_SIMPLE,
+    SEED_ON_DRT_MAXIMUM,
+    SEED_ON_RESIDUAL,
+)
 from .run_warnings import record_warnings
-from .spectrum import IMAGINARY_CONVENTIONS, EIS_object, collocation_tau, imaginary_sign_warning
+from .spectrum import (
+    IMAGINARY_CONVENTIONS,
+    EIS_object,
+    collocation_tau,
+    imaginary_sign_warning,
+    require_collocation_size,
+)
 
 # isort: split
 # After PyQt5, whose binding matplotlib's Qt backend then uses. The canvas needs only this module:
@@ -313,7 +326,7 @@ def custom_tau_grid(texts):
     The grid runs log-spaced from min to max with ``round(decades * pts) + 1`` points, halves rounded up, as the
     Custom range of MATLAB DRTtools. Raises OptionError for a field that is not a positive number, for
     min >= max, for fewer than one point per decade and for a grid of fewer than two or more than
-    :data:`MAX_CUSTOM_TAU_NODES` points; the count is checked before the grid is built.
+    :data:`MAX_COLLOCATION_NODES` points; the count is checked before the grid is built.
     """
     values = []
     for label, text in zip(("min / s", "max / s", "pts / decade"), texts):
@@ -332,10 +345,10 @@ def custom_tau_grid(texts):
         raise OptionError(f"Custom τ range: pts / decade must be at least 1; got {density:g}.")
     low, high = math.log10(tau_min), math.log10(tau_max)
     rounded = (high - low) * density + 0.5  # may be inf: the count is checked before floor and logspace
-    if rounded >= MAX_CUSTOM_TAU_NODES:
+    if rounded >= MAX_COLLOCATION_NODES:
         nodes = f"{math.floor(rounded) + 1:d}" if rounded < 1e15 else f"{rounded:.3g}"
         raise OptionError(
-            f"Custom τ range would have {nodes} nodes; at most {MAX_CUSTOM_TAU_NODES} are allowed. "
+            f"Custom τ range would have {nodes} nodes; at most {MAX_COLLOCATION_NODES} are allowed. "
             "Narrow the range or lower pts / decade."
         )
     count = math.floor(rounded) + 1
@@ -350,21 +363,47 @@ def custom_tau_grid(texts):
 def suggested_custom_tau(freq=None):
     """Custom range proposed for the frequencies ``freq`` (Hz), as the texts of the min / s, max / s and
     pts / decade fields: the window ``[1/max(f), 1/min(f)]`` rounded outward to whole decades, at the points per
-    decade of the data (at least 1); without data :data:`DEFAULT_CUSTOM_TAU`."""
+    decade of the data (at least 1, and at most as many as keep the range within :data:`MAX_COLLOCATION_NODES`
+    nodes, which closely spaced frequencies would exceed); without data :data:`DEFAULT_CUSTOM_TAU`."""
     if freq is None:
         return DEFAULT_CUSTOM_TAU
     f_max, f_min = float(np.max(freq)), float(np.min(freq))
     fast = 10.0 ** math.floor(math.log10(1.0 / f_max) + 1e-9)
     slow = 10.0 ** math.ceil(math.log10(1.0 / f_min) - 1e-9)
     density = max(1, math.floor((np.size(freq) - 1) / math.log10(f_max / f_min) + 0.5)) if f_max > f_min else 1
+    # round(decades * density) + 1 nodes (custom_tau_grid); the range spans at least one whole decade.
+    density = min(density, (MAX_COLLOCATION_NODES - 1) // max(1, round(math.log10(slow / fast))))
     return tuple(f"{value:.4g}" for value in (fast, slow, density))
 
 
 def _summary(result):
-    """One status-bar line describing a result."""
+    """One status-bar line describing a result: lambda, the series terms and the relative residual of the fit."""
     if result.method == METHOD_BHT_CONSISTENCY:  # a BHT result without a message: its scores are complete
-        return "BHT/KK consistency scores completed."
-    return result.ridge.lambda_selection.describe()
+        return f"BHT/KK consistency scores completed. {_series_sentence(result)}"
+    return f"{result.ridge.lambda_selection.describe()} {_series_sentence(result)}"
+
+
+def _series_sentence(result):
+    """How the fit of ``result`` treats L, the fitted L and R_inf and, for a ridge fit, its relative residual."""
+    terms, unit = io.series_terms(result), _unit_text(result)
+    inductance = f"{terms['inductance']:.7g} {unit.replace('Ohm', 'H')}"
+    discarded = f"{terms['discarded_inductive_points']} inductive points discarded"
+    if result.method == METHOD_BHT_CONSISTENCY:  # L_0 is fitted whatever the Inductance choice is
+        dropped = f"; {discarded}" if result.options.induct_used == 2 else ""
+        r_inf = f"{terms['resistance']:.7g} {unit}"
+        return f"Series terms of the BHT fit: L_0 = {inductance} (always fitted{dropped}), R_inf = {r_inf}."
+    options = result.ridge.options
+    label = INDUCTANCE_LABELS[options.induct_used]
+    if terms["inductance_mode"] == "fitted":
+        # The real part does not determine L, nor the imaginary part R_inf.
+        fitted = "n/a (Re Data)" if options.data_used == RE_DATA else inductance
+        series = f"L = {fitted} ({label})"
+    elif terms["inductance_mode"] == "discarded":
+        series = f"L not fitted, {discarded} ({label})"
+    else:
+        series = f"L not fitted ({label})"
+    r_inf = "n/a (Im Data)" if options.data_used == IM_DATA else f"{terms['resistance']:.7g} {unit}"
+    return f"Series terms: {series}, R_inf = {r_inf}. Relative residual {100 * terms['relative_residual']:.3g} %."
 
 
 def _sampling_note(result):
@@ -375,7 +414,7 @@ def _sampling_note(result):
     d = result.diagnostics
     sampler = "rejection sampling" if d.get("sampler") == "rejection" else "exact HMC"
     chains = f"{d['n_chains']} chain{'s' if d['n_chains'] != 1 else ''}"
-    return f" ({sampler}, {chains}, R-hat {d['rhat_max']:.3f})"
+    return f" ({sampler}, {chains}, R-hat {_show_diagnostic(d['rhat_max'], RHAT_MAX, 3)})"
 
 
 def _window_fractions_line(simple):
@@ -401,8 +440,7 @@ def _bht_grid_line(bht_options):
 
 def _grid_lines(simple):
     """The grid state of the ridge result ``simple`` in the run details, one line each: the end levels when an end
-    is flagged, the grid comparison when it noted or warned, each peak that is unstable over lambda, and the lambda
-    of the requested selector when a fallback replaced it."""
+    is flagged and the grid comparison when it noted or warned."""
     unit = _unit_text(simple)
     lines = []
     if simple.edge_peak:
@@ -423,19 +461,16 @@ def _grid_lines(simple):
                 f"({comparison.peak_shift_decades:.2f} decades)"
             )
         lines.append(line + ".")
-    sensitivity = simple.lambda_sensitivity
-    if sensitivity is not None:
-        for low, tau, high in sensitivity["peak_neighbours"]:
-            if tau in sensitivity["unstable_peaks"]:
-                below, above = ("absent" if match is None else f"{match:.3g} s" for match in (low, high))
-                lines.append(f"Unstable peak at {tau:.3g} s: {below} at λ/10, {above} at 10λ.")
-    selection = simple.lambda_selection
-    if selection.requested_lambda != selection.lambda_:
-        lines.append(
-            f"λ requested ({selection.requested_method}): {selection.requested_lambda:.4g}; "
-            f"λ used ({selection.effective_method}): {selection.lambda_:.4g}."
-        )
     return lines
+
+
+def _selection_lines(result):
+    """The lambda selection of a ridge-based result in the run details, below its summary: the rule that
+    selected lambda (already the start of the summary line, except for a Bayesian run) and the peaks at lambda/10,
+    lambda and 10 lambda."""
+    simple = result.ridge
+    lines = [simple.lambda_selection.describe()] if result.method == METHOD_BAYESIAN else []
+    return lines + [grid_diagnostics.lambda_sensitivity_summary(simple.lambda_sensitivity)]
 
 
 def _peak_sentence(result):
@@ -449,17 +484,24 @@ def _unit_text(result_or_data):
     return getattr(result_or_data, "impedance_unit", "Ω").replace("Ω", "Ohm")
 
 
+# How the details name the seed_origin of a peak.
+_SEED_ORIGIN_TEXT = {SEED_ON_DRT_MAXIMUM: "seeded on a maximum of the DRT", SEED_ON_RESIDUAL: "seeded on the residual"}
+
+
 def _peak_lines(result):
-    """The fitted peaks of a peak analysis, one line each, and the relative L2 error of the fit, in the run details."""
+    """The fitted peaks of a peak analysis, one line each with the origin of its seed, and the relative L2 error of
+    the fit against the ridge DRT, in the run details."""
     table = result.peak_table()
     rows = zip(table["peak_number"], table["tau_peak_s"], table["peak_height_ohm"], table["sigma_ln_tau"])
     unit = _unit_text(result)
     lines = [
         f"Peak {number}: tau = {tau:.3g} s, height = {height:.4g} {unit}, width = {sigma / math.log(10):.3g} decades "
-        f"(sigma = {sigma:.3g} in ln tau), area = {area:.4g} {unit}."
-        for (number, tau, height, sigma), area in zip(rows, table["peak_area_ohm"], strict=True)
+        f"(sigma = {sigma:.3g} in ln tau), area = {area:.4g} {unit}, {_SEED_ORIGIN_TEXT[origin]}."
+        for (number, tau, height, sigma), area, origin in zip(
+            rows, table["peak_area_ohm"], table["seed_origin"], strict=True
+        )
     ]
-    return [*lines, f"Relative L2 error of the peak fit: {result.relative_l2_error:.3g}."]
+    return [*lines, f"Relative L2 error of the peak fit against the ridge DRT: {result.relative_l2_error:.3g}."]
 
 
 class Worker(QtCore.QThread):
@@ -708,7 +750,8 @@ class GUI(QtWidgets.QMainWindow):
 
     def _collocation_tau(self):
         """Collocation grid of the next ridge run: the selected ``1/f`` or ``1/(2pi f)`` nodes with the entered
-        extension (none while it is invalid), or the Custom range (the last valid one while the fields are not)."""
+        extension (none while it is invalid), or the Custom range (the last valid one while the fields are not).
+        A grid that the run would refuse raises its EISInputError (:func:`require_collocation_size`) unbuilt."""
         if self.data is None:
             return np.empty(0)
         if self._custom_tau_selected():
@@ -721,7 +764,16 @@ class GUI(QtWidgets.QMainWindow):
         except OptionError:
             extension = (0.0, 0.0)
         tau_mode = self.ui.tau_mode_choice.currentData() or RidgeOptions.tau_mode
+        require_collocation_size(self.data.freq, extension, tau_mode)
         return collocation_tau(self.data.freq, extension, tau_mode)
+
+    def _grid_refusal(self):
+        """The message with which a run would refuse the collocation grid of the next ridge run, else ``""``."""
+        try:
+            self._collocation_tau()
+        except EISInputError as exc:
+            return str(exc)
+        return ""
 
     def _refresh_shape_controls(self):
         """Mirror the RBF type in the shape widgets, the allowed derivatives and the effective-ε display."""
@@ -737,15 +789,21 @@ class GUI(QtWidgets.QMainWindow):
             widget.setToolTip(PWL_SHAPE_TOOLTIP if is_pwl else SHAPE_MODE_TOOLTIP)
         ui.shape_control_choice.setEnabled(not is_pwl)
         epsilon = self._effective_epsilon()
+        # A grid too large to fit shows the message of the run that would refuse it, in the field and its tooltip.
+        refusal = "" if is_pwl or epsilon is not None else self._grid_refusal()
         if is_pwl:
             text = "Not used (piecewise linear)"
         elif epsilon is not None:
             text = f"{epsilon:.15g}"
+        elif refusal:
+            text = refusal
         elif mode == FWHM and self.data is None:
             text = "Import data first"
         else:
             text = "Enter a value > 0"
         ui.effective_epsilon_entry.setText(text)
+        ui.effective_epsilon_entry.setToolTip(refusal or layout.EPSILON_TOOLTIP)
+        ui.effective_epsilon_entry.setCursorPosition(0)
         # Second-derivative penalties are undefined for some kernels.
         problem = rbf_kernels.penalty_problem(ui.discre_choice.currentData(), "2nd order")
         second = ui.der_choice.findData("2nd order")
@@ -1004,8 +1062,10 @@ class GUI(QtWidgets.QMainWindow):
 
     @_reports_errors("Import Error")
     def import_file(self):
-        """Ask for a CSV or TXT spectrum, load it and show its Nyquist plot."""
-        path, _ = QFileDialog.getOpenFileName(self, "Please choose a file", "", "EIS data (*.csv *.txt);;All Files (*)")
+        """Ask for a CSV, TXT or ZPlot .z spectrum, load it and show its Nyquist plot."""
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Please choose a file", "", "EIS data (*.csv *.txt *.z);;All Files (*)"
+        )
         if not path:
             return
         self._load_file(QtCore.QDir.toNativeSeparators(path))  # Qt returns forward slashes on Windows too
@@ -1146,6 +1206,12 @@ class GUI(QtWidgets.QMainWindow):
         self._details = None
         if result is not None:
             lines = [result.message or _summary(result)]
+            if result.message and result.status == "ok":  # a Bayesian summary, without the series terms
+                lines.append(_series_sentence(result))
+            if not bht:
+                lines += _selection_lines(result)
+            # A warning that the summary or the lambda line already quotes, such as a fallback reason, is not repeated.
+            summary = "\n".join(lines)
             if result.method == METHOD_PEAK_ANALYSIS:
                 lines += _peak_lines(result)
             if bht:
@@ -1154,7 +1220,7 @@ class GUI(QtWidgets.QMainWindow):
                 lines.append(_window_fractions_line(simple))
                 lines += _grid_lines(simple)
                 lines += [f"Note: {text}" for text in simple.notes]
-            lines += [f"Warning: {text}" for text in result.warnings if text not in lines[0]]
+            lines += [f"Warning: {text}" for text in result.warnings if text not in summary]
             extra = [text for text in caught if text and text not in result.message]
             lines += [f"Warning: {text}" for text in dict.fromkeys(extra) if text not in result.warnings]
             self._details = "\n".join(lines)
@@ -1204,7 +1270,10 @@ class GUI(QtWidgets.QMainWindow):
         self.data, self.result = self.data.copy_input(), None
         self._show_result()
         self.plotting_callback("EIS_data")
-        self._start(job, run, self._finish_run, self.data, options)  # the run works on its own copy
+        # With Discard Inductive Data the run drops the points the window hides from the imported spectrum itself,
+        # as an API run does, so that its result records how many it dropped.
+        spectrum = self._raw.copy_input() if self._induct_used == 2 else self.data
+        self._start(job, run, self._finish_run, spectrum, options)  # the run works on its own copy
 
     def _finish_run(self, result, caught):
         self.result = result
@@ -1318,7 +1387,8 @@ class GUI(QtWidgets.QMainWindow):
         noise = (
             "supplied σ_n"
             if suggestion.noise_source == "supplied"
-            else "plug-in estimate from the ridge residuals (can overstate near-zero noise and over-smooth the DRT)"
+            else "residual scale of the ridge fit (noise plus model misfit), a plug-in that can overstate near-zero "
+            "noise and over-smooth the DRT"
         )
         ratio = float(suggestion.ratios[suggestion.grid == suggestion.lambda_][0])
         message.setWindowTitle("Envelope suggestion (heuristic)")
@@ -1341,9 +1411,18 @@ class GUI(QtWidgets.QMainWindow):
                 supplied = (supplied[0 if data_used == RE_DATA else 1],)
             worst = int(np.argmax(np.abs(np.log(suggestion.sigma_ratio))))
             ratio = suggestion.sigma_ratio[worst]
+            # In the unit of the Known σ_n field: that of the spectrum after the conversion of the import.
+            estimate = f"{ratio * supplied[worst]:.3g} {_unit_text(self.data)}"
+            # The residual scale holds the misfit of the model as well as the noise: a ratio above 1 may be either.
+            verdict = (
+                "The supplied noise is probably too small, or the model does not fit the spectrum: on a sharp "
+                "spectrum a ratio far above 1 indicates model misfit."
+                if ratio > 1
+                else "The supplied noise is probably too large."
+            )
             notes.append(
-                f"A run without σ_n estimates the noise at {ratio * supplied[worst]:.3g} Ω, {ratio:.2g}× the "
-                f"supplied σ_n. The supplied noise is probably {'too small' if ratio > 1 else 'too large'}."
+                f"A run without σ_n has a residual scale (noise plus model misfit) of {estimate}, {ratio:.2g}× "
+                f"the supplied σ_n. {verdict}"
             )
         notes += warned
         notes.append(
@@ -1554,7 +1633,11 @@ class GUI(QtWidgets.QMainWindow):
             return
         path = self._save_path("Save file", "PNG (*.png)")
         if path:
-            written = io.export_figure(self._canvas.figure, path, self.result, self._export_options())
+            # Before a run, the metadata of the figure records the unit of the spectrum it shows.
+            unit = self.data.impedance_unit
+            written = io.export_figure(
+                self._canvas.figure, path, self.result, self._export_options(), impedance_unit=unit
+            )
             self.statusBar().showMessage(f"Figure saved: {_files_and_folder(written)}", 3000)
 
     # --------------------------------------------------------------- messages
@@ -1565,6 +1648,9 @@ class GUI(QtWidgets.QMainWindow):
             return
         message = QMessageBox(QMessageBox.Information, "Run details", self._details, QMessageBox.Close, self)
         message.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse | QtCore.Qt.TextSelectableByKeyboard)
+        if sys.platform == "darwin":
+            # macOS draws the main text of a message box bold in a narrow column; the summary is long.
+            message.setStyleSheet("QLabel#qt_msgbox_label { font-weight: normal; min-width: 520px; }")
         message.exec_()
 
     def _show_about(self):
