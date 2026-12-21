@@ -249,7 +249,9 @@ jobs:
       - name: Build the manual
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends latexmk texlive-latex-extra texlive-fonts-extra texlive-science
+          # newpxmath loads binhex.tex from texlive-plain-generic.
+          sudo apt-get install -y --no-install-recommends latexmk texlive-latex-extra \
+            texlive-fonts-extra texlive-science texlive-plain-generic
           cp -r manual "$RUNNER_TEMP/manual"
           make -C "$RUNNER_TEMP/manual"
 
