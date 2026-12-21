@@ -3,7 +3,10 @@
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
 \usepackage{newpxtext,newpxmath}
-\usepackage[scaled=.93]{sourcesans}
+% Older TeX Live distributions use the original Source Sans package name.
+\IfFileExists{sourcesans.sty}
+  {\usepackage[scaled=.93]{sourcesans}}
+  {\usepackage[scaled=.93]{sourcesanspro}}
 \usepackage[scaled=.88]{inconsolata}
 \usepackage[final]{microtype}
 \usepackage[left=26mm,right=25mm,top=25mm,bottom=25mm,headsep=8mm,footskip=12mm]{geometry}
